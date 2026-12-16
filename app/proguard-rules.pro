@@ -50,6 +50,9 @@
 
 # SMS NotificationListenerService & FileProvider
 -keep class org.fcitx.fcitx5.android.sms.SmsNotificationListenerService { *; }
+-keep class org.fcitx.fcitx5.android.root.RootClipboardHelper {
+    public static void main(java.lang.String[]);
+}
 -keep class androidx.core.content.FileProvider { *; }
 
 # kotlinx.serialization sync payloads

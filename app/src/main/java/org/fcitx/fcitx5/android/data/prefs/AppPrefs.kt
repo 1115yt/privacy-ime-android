@@ -4,11 +4,15 @@
  */
 package org.fcitx.fcitx5.android.data.prefs
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import android.text.InputType
 import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
+import androidx.annotation.StringRes
 import androidx.core.content.edit
+import androidx.preference.EditTextPreference
 import androidx.preference.PreferenceManager
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.InputFeedbacks.InputFeedbackMode
@@ -22,6 +26,7 @@ import org.fcitx.fcitx5.android.input.keyboard.SpaceLongPressBehavior
 import org.fcitx.fcitx5.android.input.keyboard.SwipeSymbolDirection
 import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.fcitx.fcitx5.android.input.popup.EmojiModifier
+import org.fcitx.fcitx5.android.sync.SyncSecretStore
 import org.fcitx.fcitx5.android.utils.DeviceUtil
 import org.fcitx.fcitx5.android.utils.appContext
 import org.fcitx.fcitx5.android.utils.vibrator
@@ -336,7 +341,15 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val clipboardHistoryLimit = int(
             R.string.clipboard_limit,
             "clipboard_limit",
-            10,
+            100,
+        ) { clipboardListening.getValue() }
+        val clipboardRetentionDays = int(
+            R.string.clipboard_retention_days,
+            "clipboard_retention_days",
+            7,
+            1,
+            365,
+            "d"
         ) { clipboardListening.getValue() }
         val clipboardSuggestion = switch(
             R.string.clipboard_suggestion, "clipboard_suggestion", true
@@ -355,6 +368,117 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val clipboardMaskSensitive = switch(
             R.string.clipboard_mask_sensitive, "clipboard_mask_sensitive", true
         ) { clipboardListening.getValue() }
+    }
+
+    enum class KdfMode(override val stringRes: Int, val protocolName: String) : ManagedPreferenceEnum {
+        Argon2id(R.string.sync_kdf_argon2id, "argon2id"),
+        Pbkdf2(R.string.sync_kdf_pbkdf2, "pbkdf2")
+    }
+
+    inner class Sync : ManagedPreferenceCategory(R.string.sync, sharedPreferences) {
+        val enableSync = switch(
+            R.string.enable_sync,
+            "enable_sync",
+            false,
+            R.string.enable_sync_summary
+        )
+
+        val relayUrl = stringPref(
+            R.string.sync_relay_url,
+            "sync_relay_url",
+            ""
+        ) { enableSync.getValue() }
+
+        val tlsPinSha256 = stringPref(
+            R.string.sync_tls_pin,
+            "sync_tls_pin_sha256",
+            ""
+        ) { enableSync.getValue() }
+
+        val kdfMode = enumList(
+            R.string.sync_kdf_mode,
+            "sync_kdf_mode",
+            KdfMode.Argon2id
+        ) { enableSync.getValue() }
+
+        fun getPassphrase(context: Context): String = SyncSecretStore.getPassphrase(context)
+
+        fun setPassphrase(context: Context, passphrase: String) =
+            SyncSecretStore.setPassphrase(context, passphrase)
+
+        fun getOrCreateDeviceId(context: Context): String = SyncSecretStore.getOrCreateDeviceId(context)
+
+        private fun stringPref(
+            @StringRes title: Int,
+            key: String,
+            defaultValue: String,
+            enableUiOn: (() -> Boolean)? = null
+        ): ManagedPreference.PString {
+            val pref = ManagedPreference.PString(sharedPreferences, key, defaultValue)
+            val ui = object : ManagedPreferenceUi<EditTextPreference>(key, enableUiOn) {
+                override fun createUi(context: Context) = EditTextPreference(context).apply {
+                    this.key = key
+                    isIconSpaceReserved = false
+                    isSingleLineTitle = false
+                    setDefaultValue(defaultValue)
+                    setTitle(title)
+                    setDialogTitle(title)
+                    summaryProvider = EditTextPreference.SimpleSummaryProvider.getInstance()
+                    setOnBindEditTextListener { editText ->
+                        editText.isSingleLine = true
+                        editText.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                    }
+                }
+            }
+            pref.register()
+            ui.registerUi()
+            return pref
+        }
+    }
+
+    inner class Voice : ManagedPreferenceCategory(R.string.voice_category, sharedPreferences) {
+        val usePrivateAsr = switch(
+            R.string.voice_use_private_asr,
+            "voice_use_private_asr",
+            false,
+            R.string.voice_use_private_asr_summary
+        )
+
+        val privateAsrUrl: ManagedPreference.PString = ManagedPreference.PString(
+            sharedPreferences,
+            "voice_private_asr_url",
+            ""
+        ).also { pref ->
+            val ui = object : ManagedPreferenceUi<EditTextPreference>(
+                "voice_private_asr_url",
+                { usePrivateAsr.getValue() }
+            ) {
+                override fun createUi(context: Context) = EditTextPreference(context).apply {
+                    this.key = "voice_private_asr_url"
+                    isIconSpaceReserved = false
+                    isSingleLineTitle = false
+                    setDefaultValue("")
+                    setTitle(R.string.voice_private_asr_url)
+                    setDialogTitle(R.string.voice_private_asr_url)
+                    summaryProvider = EditTextPreference.SimpleSummaryProvider.getInstance()
+                    setOnBindEditTextListener { editText ->
+                        editText.isSingleLine = true
+                        editText.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                    }
+                }
+            }
+            pref.register()
+            ui.registerUi()
+        }
+    }
+
+    inner class Root : ManagedPreferenceCategory(R.string.root_category, sharedPreferences) {
+        val rootClipboardDaemon = switch(
+            R.string.root_clipboard_daemon,
+            "root_clipboard_daemon",
+            false,
+            R.string.root_clipboard_daemon_summary
+        )
     }
 
     inner class Symbols : ManagedPreferenceCategory(R.string.emoji_and_symbols, sharedPreferences) {
@@ -389,6 +513,9 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
     val keyboard = Keyboard().register()
     val candidates = Candidates().register()
     val clipboard = Clipboard().register()
+    val sync = Sync().register()
+    val voice = Voice().register()
+    val root = Root().register()
     val symbols = Symbols().register()
     val advanced = Advanced().register()
 
@@ -418,7 +545,10 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             listOf(
                 keyboard,
                 candidates,
-                clipboard
+                clipboard,
+                sync,
+                voice,
+                root
             ).forEach { category ->
                 category.managedPreferences.forEach {
                     it.value.putValueTo(this@edit)

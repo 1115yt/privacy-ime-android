@@ -119,6 +119,11 @@ class MainFragment : PaddingPreferenceFragment() {
                     R.drawable.ic_baseline_more_horiz_24,
                     SettingsRoute.Advanced
                 )
+                addDestinationPreference(
+                    R.string.privacy_sync_settings,
+                    R.drawable.ic_baseline_sync_24,
+                    SettingsRoute.PrivacySync
+                )
             }
         }
     }

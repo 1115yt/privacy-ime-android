@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.broadcast.PreeditEmptyStateComponent
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateComponent
 import org.fcitx.fcitx5.android.input.dependency.context
@@ -64,6 +65,19 @@ class CommonKeyActionListener :
 
     private var backspaceSwipeState = Stopped
 
+    var onVoiceInputStartListener: (() -> Unit)? = null
+    var onVoiceInputFinishListener: (() -> Unit)? = null
+    var onVoiceInputCancelListener: (() -> Unit)? = null
+    var onQuickPhraseRequestListener: (() -> Unit)? = null
+
+    fun notifyVoiceInputFinish() {
+        onVoiceInputFinishListener?.invoke()
+    }
+
+    fun notifyVoiceInputCancel() {
+        onVoiceInputCancelListener?.invoke()
+    }
+
     // there should be a new fcitx API for this
     private suspend fun FcitxAPI.commitAndReset() {
         if (inputMethodEntryCached.languageCode.startsWith("zh")) {
@@ -100,34 +114,47 @@ class CommonKeyActionListener :
                     commitAndReset()
                     service.lifecycleScope.launch { service.commitText(action.text) }
                 }
-                is QuickPhraseAction -> service.postFcitxJob {
-                    commitAndReset()
-                    triggerQuickPhrase()
+                is QuickPhraseAction -> {
+                    val customHandler = onQuickPhraseRequestListener
+                    if (customHandler != null) {
+                        customHandler.invoke()
+                    } else {
+                        service.postFcitxJob {
+                            commitAndReset()
+                            triggerQuickPhrase()
+                        }
+                    }
                 }
                 is UnicodeAction -> service.postFcitxJob {
                     commitAndReset()
                     triggerUnicode()
                 }
                 is LangSwitchAction -> {
-                    when (langSwitchKeyBehavior) {
-                        LangSwitchBehavior.Enumerate -> {
-                            service.postFcitxJob {
-                                if (enabledIme().size < 2) {
-                                    service.lifecycleScope.launch {
-                                        service.showDialog(AddMoreInputMethodsPrompt.build(context))
+                    if (ThemeManager.isWeChatOneToOneActive()) {
+                        service.postFcitxJob {
+                            toggleIme()
+                        }
+                    } else {
+                        when (langSwitchKeyBehavior) {
+                            LangSwitchBehavior.Enumerate -> {
+                                service.postFcitxJob {
+                                    if (enabledIme().size < 2) {
+                                        service.lifecycleScope.launch {
+                                            service.showDialog(AddMoreInputMethodsPrompt.build(context))
+                                        }
+                                    } else {
+                                        enumerateIme()
                                     }
-                                } else {
-                                    enumerateIme()
                                 }
                             }
-                        }
-                        LangSwitchBehavior.ToggleActivate -> {
-                            service.postFcitxJob {
-                                toggleIme()
+                            LangSwitchBehavior.ToggleActivate -> {
+                                service.postFcitxJob {
+                                    toggleIme()
+                                }
                             }
-                        }
-                        LangSwitchBehavior.NextInputMethodApp -> {
-                            service.switchToNextIME()
+                            LangSwitchBehavior.NextInputMethodApp -> {
+                                service.switchToNextIME()
+                            }
                         }
                     }
                 }
@@ -171,7 +198,15 @@ class CommonKeyActionListener :
                     }
                 }
                 is SpaceLongPressAction -> {
-                    when (spaceKeyLongPressBehavior) {
+                    val effectiveBehavior =
+                        if (spaceKeyLongPressBehavior == SpaceLongPressBehavior.None &&
+                            ThemeManager.isWeChatOneToOneActive()
+                        ) {
+                            SpaceLongPressBehavior.VoiceInput
+                        } else {
+                            spaceKeyLongPressBehavior
+                        }
+                    when (effectiveBehavior) {
                         SpaceLongPressBehavior.None -> {}
                         SpaceLongPressBehavior.Enumerate -> service.postFcitxJob {
                             enumerateIme()
@@ -180,6 +215,7 @@ class CommonKeyActionListener :
                             toggleIme()
                         }
                         SpaceLongPressBehavior.ShowPicker -> showInputMethodPicker()
+                        SpaceLongPressBehavior.VoiceInput -> onVoiceInputStartListener?.invoke()
                     }
                 }
                 else -> {}

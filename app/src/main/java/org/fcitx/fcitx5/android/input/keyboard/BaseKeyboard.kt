@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.input.keyboard
 import android.content.Context
 import android.graphics.Rect
 import android.view.MotionEvent
+import android.view.View
 import androidx.annotation.CallSuper
 import androidx.annotation.DrawableRes
 import androidx.constraintlayout.widget.ConstraintLayout
@@ -20,6 +21,7 @@ import org.fcitx.fcitx5.android.data.InputFeedbacks
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.theme.Theme
+import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView.GestureType
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView.OnGestureListener
 import org.fcitx.fcitx5.android.input.popup.PopupAction
@@ -34,17 +36,20 @@ import splitties.views.dsl.constraintlayout.constraintLayout
 import splitties.views.dsl.constraintlayout.lParams
 import splitties.views.dsl.constraintlayout.leftOfParent
 import splitties.views.dsl.constraintlayout.leftToRightOf
+import splitties.views.dsl.constraintlayout.matchConstraints
 import splitties.views.dsl.constraintlayout.rightOfParent
 import splitties.views.dsl.constraintlayout.rightToLeftOf
 import splitties.views.dsl.constraintlayout.topOfParent
 import splitties.views.dsl.core.add
+import splitties.views.dsl.core.matchParent
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 
 abstract class BaseKeyboard(
     context: Context,
     protected val theme: Theme,
-    private val keyLayout: List<List<KeyDef>>
+    private val keyLayout: List<List<KeyDef>>,
+    private val wechatRowSpecs: List<WeChatLayoutSpec.RowSpec>? = null
 ) : ConstraintLayout(context) {
 
     var keyActionListener: KeyActionListener? = null
@@ -69,6 +74,14 @@ abstract class BaseKeyboard(
 
     var popupActionListener: PopupActionListener? = null
 
+    @Volatile
+    var voiceRecordingActive: Boolean = false
+    var onVoiceTouchEndListener: ((cancelled: Boolean) -> Unit)? = null
+
+    protected val isWeChatOneToOne: Boolean = ThemeManager.isWeChatOneToOneActive(theme)
+    private val useWeChatRowGeometry: Boolean =
+        wechatRowSpecs != null && wechatRowSpecs.size == keyLayout.size
+
     private val selectionSwipeThreshold = dp(10f)
     private val inputSwipeThreshold = dp(36f)
 
@@ -76,16 +89,23 @@ abstract class BaseKeyboard(
     private val disabledSwipeThreshold = dp(800f)
 
     private val keyRows: List<ConstraintLayout>
+    private val rowGaps = mutableListOf<View>()
 
     init {
         isMotionEventSplittingEnabled = true
-        keyRows = keyLayout.map { row ->
+        keyRows = keyLayout.mapIndexed { rowIndex, row ->
             val keyViews = row.map(::createKeyView)
+            val rowSpec = if (useWeChatRowGeometry) wechatRowSpecs?.getOrNull(rowIndex) else null
             constraintLayout Row@{
                 isMotionEventSplittingEnabled = true
+                if (isWeChatOneToOne && rowIndex == keyLayout.lastIndex) {
+                    setBackgroundColor(theme.bottomBarColor)
+                }
                 var totalWidth = 0f
                 keyViews.forEachIndexed { index, view ->
-                    add(view, lParams {
+                    val slot = rowSpec?.slots?.getOrNull(index)
+                    val keyHeight = if (rowSpec != null) matchParent else LayoutParams.WRAP_CONTENT
+                    add(view, lParams(matchConstraints, keyHeight) {
                         centerVertically()
                         if (index == 0) {
                             leftOfParent()
@@ -100,15 +120,19 @@ abstract class BaseKeyboard(
                         } else {
                             rightToLeftOf(keyViews[index + 1])
                         }
-                        val def = row[index]
-                        matchConstraintPercentWidth = def.appearance.percentWidth
+                        matchConstraintPercentWidth = slot?.touchWidth ?: row[index].appearance.percentWidth
                     })
-                    row[index].appearance.percentWidth.let {
-                        // 0f means fill remaining space, thus does not need expanding
-                        totalWidth += if (it != 0f) it else 1f
+                    if (slot != null) {
+                        view.layoutMarginLeft = slot.layoutMarginLeft
+                        view.layoutMarginRight = slot.layoutMarginRight
+                    } else {
+                        row[index].appearance.percentWidth.let {
+                            // 0f means fill remaining space, thus does not need expanding
+                            totalWidth += if (it != 0f) it else 1f
+                        }
                     }
                 }
-                if (expandKeypressArea && totalWidth < 1f) {
+                if (rowSpec == null && expandKeypressArea && totalWidth < 1f) {
                     val free = (1f - totalWidth) / 2f
                     keyViews.first().apply {
                         updateLayoutParams<LayoutParams> {
@@ -125,16 +149,60 @@ abstract class BaseKeyboard(
                 }
             }
         }
-        keyRows.forEachIndexed { index, row ->
-            add(row, lParams {
-                if (index == 0) topOfParent()
-                else below(keyRows[index - 1])
-                if (index == keyRows.size - 1) bottomOfParent()
-                else above(keyRows[index + 1])
-                centerHorizontally()
-            })
+        if (isWeChatOneToOne && keyRows.size == 4) {
+            repeat(3) { rowGaps.add(View(context)) }
+            keyRows.forEachIndexed { index, row ->
+                add(row, lParams(matchParent, matchConstraints) {
+                    matchConstraintDefaultHeight = LayoutParams.MATCH_CONSTRAINT_PERCENT
+                    matchConstraintPercentHeight = WeChatLayoutSpec.ROW_HEIGHT_OF_KEYBOARD_FRACTION
+                    if (index == 0) topOfParent() else below(rowGaps[index - 1])
+                    if (index == keyRows.lastIndex) bottomOfParent() else above(rowGaps[index])
+                    centerHorizontally()
+                })
+                if (index < rowGaps.size) {
+                    val gap = rowGaps[index]
+                    add(gap, lParams(matchParent, matchConstraints) {
+                        matchConstraintDefaultHeight = LayoutParams.MATCH_CONSTRAINT_PERCENT
+                        matchConstraintPercentHeight = WeChatLayoutSpec.ROW_GAP_OF_KEYBOARD_FRACTION
+                        below(row)
+                        above(keyRows[index + 1])
+                        centerHorizontally()
+                    })
+                }
+            }
+        } else {
+            keyRows.forEachIndexed { index, row ->
+                add(row, lParams {
+                    if (index == 0) topOfParent()
+                    else below(keyRows[index - 1])
+                    if (index == keyRows.size - 1) bottomOfParent()
+                    else above(keyRows[index + 1])
+                    centerHorizontally()
+                })
+            }
         }
         spaceSwipeMoveCursor.registerOnChangeListener(spaceSwipeChangeListener)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (isWeChatOneToOne && keyRows.size == 4 &&
+            MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY
+        ) {
+            val totalH = MeasureSpec.getSize(heightMeasureSpec)
+            val rowH = (totalH * WeChatLayoutSpec.ROW_HEIGHT_OF_KEYBOARD_FRACTION).roundToInt()
+            val remainingForGaps = (totalH - 4 * rowH).coerceAtLeast(0)
+            val gap0 = remainingForGaps / 3
+            val gap1 = (remainingForGaps - gap0) / 2
+            val gap2 = remainingForGaps - gap0 - gap1
+            val gapHeights = intArrayOf(gap0, gap1, gap2)
+            keyRows.forEach { row ->
+                row.layoutParams.height = rowH
+            }
+            rowGaps.forEachIndexed { idx, gap ->
+                gap.layoutParams.height = gapHeights[idx]
+            }
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
     private fun createKeyView(def: KeyDef): KeyView {
@@ -159,17 +227,29 @@ abstract class BaseKeyboard(
                 swipeThresholdY = disabledSwipeThreshold
                 onGestureListener = OnGestureListener { view, event ->
                     when (event.type) {
-                        GestureType.Move -> when (val count = event.countX) {
-                            0 -> false
-                            else -> {
-                                val sym =
-                                    if (count > 0) FcitxKeyMapping.FcitxKey_Right else FcitxKeyMapping.FcitxKey_Left
-                                val action = KeyAction.SymAction(KeySym(sym), KeyStates.Virtual)
-                                repeat(count.absoluteValue) {
-                                    onAction(action)
-                                    if (hapticOnRepeat) InputFeedbacks.hapticFeedback(view)
+                        GestureType.Move -> {
+                            if (voiceRecordingActive) return@OnGestureListener false
+                            when (val count = event.countX) {
+                                0 -> false
+                                else -> {
+                                    val sym =
+                                        if (count > 0) FcitxKeyMapping.FcitxKey_Right else FcitxKeyMapping.FcitxKey_Left
+                                    val action = KeyAction.SymAction(KeySym(sym), KeyStates.Virtual)
+                                    repeat(count.absoluteValue) {
+                                        onAction(action)
+                                        if (hapticOnRepeat) InputFeedbacks.hapticFeedback(view)
+                                    }
+                                    true
                                 }
+                            }
+                        }
+                        GestureType.Up -> {
+                            if (voiceRecordingActive) {
+                                voiceRecordingActive = false
+                                onVoiceTouchEndListener?.invoke(event.isCancel)
                                 true
+                            } else {
+                                false
                             }
                         }
                         else -> false
@@ -365,10 +445,51 @@ abstract class BaseKeyboard(
         val row = keyRows.find {
             it.getHitRect(rowHitRect)
             rowHitRect.contains(x0, y0)
+        } ?: if (useWeChatRowGeometry && keyRows.isNotEmpty()) {
+            var bestRow: ConstraintLayout? = null
+            var bestDist = Int.MAX_VALUE
+            val tempRect = Rect()
+            for (candidate in keyRows) {
+                candidate.getHitRect(tempRect)
+                val dy = when {
+                    y0 < tempRect.top -> tempRect.top - y0
+                    y0 > tempRect.bottom -> y0 - tempRect.bottom
+                    else -> 0
+                }
+                if (dy < bestDist) {
+                    bestDist = dy
+                    bestRow = candidate
+                    rowHitRect.set(tempRect)
+                }
+            }
+            bestRow
+        } else {
+            null
         } ?: return null
+
         val x1 = x0 - rowHitRect.left
         val y1 = y0 - rowHitRect.top
         val keyHitRect = Rect()
+        if (useWeChatRowGeometry) {
+            val rowKeys = row.children.filterIsInstance<KeyView>().toList()
+            if (rowKeys.isEmpty()) return null
+            val appRect = Rect()
+            val rects = rowKeys.map { k ->
+                k.getAppearanceHitRectInParent(appRect)
+                WeChatLayoutSpec.FloatRect(
+                    appRect.left.toFloat(),
+                    appRect.top.toFloat(),
+                    appRect.right.toFloat(),
+                    appRect.bottom.toFloat()
+                )
+            }
+            val matchedIndex = WeChatLayoutSpec.resolveNearestRectIndex(x1.toFloat(), y1.toFloat(), rects)
+            if (matchedIndex < 0) return null
+            val key = rowKeys[matchedIndex]
+            key.getHitRect(keyHitRect)
+            keyHitRect.offset(rowHitRect.left, rowHitRect.top)
+            return TouchTarget(key, keyHitRect)
+        }
         val key = row.children.filterIsInstance<KeyView>().find {
             it.getHitRect(keyHitRect)
             keyHitRect.contains(x1, y1)
@@ -384,7 +505,10 @@ abstract class BaseKeyboard(
         target: TouchTarget
     ) {
         val childX = event.getX(pointerIndex) - target.hitRect.left
-        val childY = event.getY(pointerIndex) - target.hitRect.top
+        var childY = event.getY(pointerIndex) - target.hitRect.top
+        if (useWeChatRowGeometry && action == MotionEvent.ACTION_DOWN && target.view.height > 0) {
+            childY = childY.coerceIn(0f, (target.view.height - 1).toFloat())
+        }
         val e = MotionEvent.obtain(
             event.downTime, event.eventTime, action,
             childX, childY, event.getPressure(pointerIndex), event.getSize(pointerIndex),
@@ -392,16 +516,18 @@ abstract class BaseKeyboard(
             event.deviceId, event.edgeFlags
         )
         target.view.dispatchTouchEvent(e)
+        e.recycle()
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         // intercept ACTION_DOWN and all following events will go to parent's onTouchEvent
-        return if (vivoKeypressWorkaround && ev.actionMasked == MotionEvent.ACTION_DOWN) true
+        val intercept = vivoKeypressWorkaround || useWeChatRowGeometry
+        return if (intercept && ev.actionMasked == MotionEvent.ACTION_DOWN) true
         else super.onInterceptTouchEvent(ev)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (vivoKeypressWorkaround) {
+        if (vivoKeypressWorkaround || useWeChatRowGeometry) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     releaseAllTouchTargets()
@@ -440,14 +566,22 @@ abstract class BaseKeyboard(
                     val target = touchTargets[pid]
                     if (target == null) {
                         releaseAllTouchTargets()
-                        return true
+                    } else {
+                        dispatchMotionEventToTarget(event, MotionEvent.ACTION_UP, 0, target)
+                        touchTargets.remove(pid)
                     }
-                    dispatchMotionEventToTarget(event, MotionEvent.ACTION_UP, 0, target)
-                    touchTargets.remove(pid)
+                    if (voiceRecordingActive) {
+                        voiceRecordingActive = false
+                        onVoiceTouchEndListener?.invoke(false)
+                    }
                     return true
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     releaseAllTouchTargets()
+                    if (voiceRecordingActive) {
+                        voiceRecordingActive = false
+                        onVoiceTouchEndListener?.invoke(true)
+                    }
                     return true
                 }
             }
@@ -501,6 +635,10 @@ abstract class BaseKeyboard(
     }
 
     open fun onDetach() {
+        if (voiceRecordingActive) {
+            voiceRecordingActive = false
+            onVoiceTouchEndListener?.invoke(true)
+        }
         releaseAllTouchTargets()
     }
 

@@ -1,19 +1,25 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-or-later
- * SPDX-FileCopyrightText: Copyright 2021-2023 Fcitx5 for Android Contributors
+ * SPDX-FileCopyrightText: Copyright 2021-2026 Fcitx5 for Android Contributors
  */
 package org.fcitx.fcitx5.android.input.clipboard
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipDescription
 import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.PopupMenu
+import android.widget.Toast
 import androidx.annotation.Keep
 import androidx.core.text.bold
 import androidx.core.text.buildSpannedString
 import androidx.core.text.color
+import androidx.core.view.inputmethod.EditorInfoCompat
+import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
 import androidx.paging.Pager
@@ -24,9 +30,14 @@ import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import com.google.android.material.snackbar.BaseTransientBottomBar.BaseCallback
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.snackbar.SnackbarContentLayout
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardImageStore
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -47,11 +58,11 @@ import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.utils.AppUtil
 import org.fcitx.fcitx5.android.utils.EventStateMachine
+import org.fcitx.fcitx5.android.utils.clipboardManager
 import org.fcitx.fcitx5.android.utils.item
 import org.fcitx.fcitx5.android.utils.styledColorOrDefault
 import org.mechdancer.dependency.manager.must
 import splitties.dimensions.dp
-import splitties.resources.styledColor
 import splitties.views.dsl.core.withTheme
 
 class ClipboardWindow : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
@@ -82,8 +93,17 @@ class ClipboardWindow : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
 
     private val clipboardEntryRadius by ThemeManager.prefs.clipboardEntryRadius
 
-    private val clipboardEntriesPager by lazy {
-        Pager(PagingConfig(pageSize = 16)) { ClipboardManager.allEntries() }
+    private val queryFlow = MutableStateFlow("")
+    private val filterFlow = MutableStateFlow(ClipboardUi.FILTER_ALL)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val clipboardEntriesFlow by lazy {
+        combine(queryFlow, filterFlow) { query, filter -> query to filter }
+            .flatMapLatest { (query, filter) ->
+                Pager(PagingConfig(pageSize = 16)) {
+                    ClipboardManager.queryEntries(query, filter)
+                }.flow
+            }
     }
     private var adapterSubmitJob: Job? = null
 
@@ -106,14 +126,27 @@ class ClipboardWindow : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
             }
 
             override fun onShare(entry: ClipboardEntry) {
-                val target = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, entry.text)
+                if (entry.isImage && entry.imagePath != null) {
+                    val uri = ClipboardImageStore.getShareableUri(context, entry.imagePath) ?: return
+                    val target = Intent(Intent.ACTION_SEND).apply {
+                        type = entry.type
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val chooser = Intent.createChooser(target, null).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    service.startActivity(chooser)
+                } else {
+                    val target = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, entry.text)
+                    }
+                    val chooser = Intent.createChooser(target, null).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    service.startActivity(chooser)
                 }
-                val chooser = Intent.createChooser(target, null).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                service.startActivity(chooser)
             }
 
             override fun onDelete(id: Int) {
@@ -124,14 +157,69 @@ class ClipboardWindow : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
             }
 
             override fun onPaste(entry: ClipboardEntry) {
-                service.commitText(entry.text)
-                if (clipboardReturnAfterPaste) windowManager.attachWindow(KeyboardWindow)
+                if (entry.isImage) {
+                    pasteImageEntry(entry)
+                } else {
+                    service.commitText(entry.text)
+                    if (clipboardReturnAfterPaste) windowManager.attachWindow(KeyboardWindow)
+                }
             }
         }
     }
 
+    private fun pasteImageEntry(entry: ClipboardEntry) {
+        val imagePath = entry.imagePath
+        if (entry.status == ClipboardEntry.STATUS_IMAGE_PENDING || imagePath.isNullOrBlank()) {
+            Toast.makeText(context, R.string.clipboard_image_pending, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uri = ClipboardImageStore.getShareableUri(context, imagePath) ?: return
+        val ic = service.currentInputConnection
+        val editorInfo = service.currentInputEditorInfo
+        var committed = false
+        if (ic != null && editorInfo != null) {
+            val supported = EditorInfoCompat.getContentMimeTypes(editorInfo)
+            val mimeAllowed = supported.any { pattern ->
+                ClipDescription.compareMimeTypes(entry.type, pattern)
+            }
+            if (mimeAllowed) {
+                val contentInfo = InputContentInfoCompat(
+                    uri,
+                    ClipDescription("image", arrayOf(entry.type)),
+                    null
+                )
+                committed = InputConnectionCompat.commitContent(
+                    ic,
+                    editorInfo,
+                    contentInfo,
+                    InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+                    null
+                )
+            }
+        }
+        if (!committed) {
+            if (entry.contentHash.isNotEmpty()) {
+                ClipboardManager.antiLoopGuard.recordRemote(entry.contentHash)
+            }
+            try {
+                context.clipboardManager.setPrimaryClip(
+                    ClipData.newUri(context.contentResolver, "image", uri)
+                )
+                Toast.makeText(context, R.string.image_copied_to_clipboard, Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+            }
+        }
+        if (clipboardReturnAfterPaste) windowManager.attachWindow(KeyboardWindow)
+    }
+
     private val ui by lazy {
         ClipboardUi(context, theme).apply {
+            onQueryChanged = { query ->
+                queryFlow.value = query
+            }
+            onFilterChanged = { filter ->
+                filterFlow.value = filter
+            }
             recyclerView.apply {
                 layoutManager = StaggeredGridLayoutManager(2, StaggeredGridLayoutManager.VERTICAL)
                 adapter = this@ClipboardWindow.adapter
@@ -265,11 +353,12 @@ class ClipboardWindow : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
         // manually switch to initial ui
         ui.switchUiByState(initialState)
         adapter.addLoadStateListener {
-            val empty = it.append.endOfPaginationReached && adapter.itemCount < 1
+            val isUnfiltered = queryFlow.value.isEmpty() && filterFlow.value == ClipboardUi.FILTER_ALL
+            val empty = isUnfiltered && it.append.endOfPaginationReached && adapter.itemCount < 1
             stateMachine.push(ClipboardDbUpdated, ClipboardDbEmpty to empty)
         }
         adapterSubmitJob = service.lifecycleScope.launch {
-            clipboardEntriesPager.flow.collect {
+            clipboardEntriesFlow.collect {
                 adapter.submitData(it)
             }
         }

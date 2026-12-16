@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-or-later
- * SPDX-FileCopyrightText: Copyright 2021-2023 Fcitx5 for Android Contributors
+ * SPDX-FileCopyrightText: Copyright 2021-2026 Fcitx5 for Android Contributors
  */
 package org.fcitx.fcitx5.android.input.clipboard
 
@@ -91,7 +91,11 @@ abstract class ClipboardAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val entry = getItem(position) ?: return
         with(holder.entryUi) {
-            setEntry(excerptText(entry.text, entry.sensitive && maskSensitive), entry.pinned)
+            if (entry.isImage) {
+                setImageEntry(entry)
+            } else {
+                setEntry(excerptText(entry.text, entry.sensitive && maskSensitive), entry.pinned)
+            }
             root.setOnClickListener {
                 onPaste(entry)
             }
@@ -108,8 +112,10 @@ abstract class ClipboardAdapter(
                         onPin(entry.id)
                     }
                 }
-                menu.item(R.string.edit, R.drawable.ic_baseline_edit_24, iconTint) {
-                    onEdit(entry.id)
+                if (!entry.isImage) {
+                    menu.item(R.string.edit, R.drawable.ic_baseline_edit_24, iconTint) {
+                        onEdit(entry.id)
+                    }
                 }
                 menu.item(R.string.share, R.drawable.ic_baseline_share_24, iconTint) {
                     onShare(entry)

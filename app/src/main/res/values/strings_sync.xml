@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clipboard_retention_days">Clipboard retention</string>
+    <string name="clipboard_search_hint">Search clipboard…</string>
+    <string name="clipboard_filter_all">All</string>
+    <string name="clipboard_filter_text">Text</string>
+    <string name="clipboard_filter_image">Image</string>
+    <string name="clipboard_image_pending">Image (loading…)</string>
+    <string name="clipboard_image_label">Image</string>
+    <string name="image_copied_to_clipboard">Image copied to clipboard</string>
+    <string name="sync">Sync</string>
+    <string name="enable_sync">Enable Sync</string>
+    <string name="enable_sync_summary">Off by default (0 bytes network traffic). Enable for LAN mDNS and E2EE relay sync.</string>
+    <string name="sync_relay_url">Relay WSS URL</string>
+    <string name="sync_tls_pin">Relay TLS SPKI SHA-256 Pin</string>
+    <string name="sync_kdf_mode">Key derivation mode</string>
+    <string name="sync_kdf_argon2id">Argon2id (Recommended)</string>
+    <string name="sync_kdf_pbkdf2">PBKDF2-HMAC-SHA256</string>
+    <string name="quickphrase">Quick Phrases</string>
+    <string name="quickphrase_group">Group</string>
+    <string name="quickphrase_group_all">All</string>
+    <string name="quickphrase_group_default">Default</string>
+    <string name="quickphrase_code_hint">Short code (optional, e.g. yx)</string>
+    <string name="quickphrase_phrase_hint">Phrase content</string>
+    <string name="quickphrase_search_hint">Search quick phrases…</string>
+    <string name="quickphrase_empty">No quick phrases yet. Tap + to add one.</string>
+    <string name="quickphrase_import_json">Import JSON</string>
+    <string name="quickphrase_export_json">Export JSON</string>
+    <string name="quickphrase_exported_clipboard">Quick phrases JSON copied to clipboard</string>
+    <string name="quickphrase_imported_count">Imported %1$d quick phrase(s)</string>
+    <string name="quickphrase_invalid_json">Invalid QuickPhrase JSON format</string>
+    <string name="sync_now">Sync Now</string>
+</resources>

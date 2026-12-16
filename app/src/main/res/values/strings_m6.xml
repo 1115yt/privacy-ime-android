@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="privacy_sync_settings">Privacy &amp; Sync</string>
+    <string name="privacy_sync_settings_summary">E2EE clipboard sync, Root grants, SMS OTP &amp; offline voice</string>
+    <string name="sms_otp_listener_label">Privacy IME SMS OTP Reader</string>
+    <string name="otp_candidate_prefix">验证码: </string>
+
+    <string name="root_category">Root Privileges &amp; Background Clipboard</string>
+    <string name="root_one_click_optimize">One-Click Root Optimization</string>
+    <string name="root_one_click_optimize_summary">Grant READ_CLIPBOARD, RECEIVE_SENSITIVE_NOTIFICATIONS, NotificationListener, and Doze whitelist via su</string>
+    <string name="root_status_check">Check Root Permission Status</string>
+    <string name="root_clipboard_daemon">Root Clipboard Watcher Daemon</string>
+    <string name="root_clipboard_daemon_summary">Use lightweight UID-0 local socket watcher for ROMs that block background clipboard callbacks</string>
+
+    <string name="voice_category">Offline Voice-to-Text</string>
+    <string name="voice_model_status">Offline ASR Model (Sherpa-ONNX)</string>
+    <string name="voice_mic_permission">Microphone Permission (RECORD_AUDIO)</string>
+    <string name="voice_use_private_asr">Use Private ASR Server</string>
+    <string name="voice_use_private_asr_summary">Disabled by default (100% offline Sherpa-ONNX). Only sends audio over HTTPS if enabled.</string>
+    <string name="voice_private_asr_url">Private HTTPS ASR URL</string>
+    <string name="voice_listening">Listening… Release to transcribe</string>
+    <string name="voice_transcribing">Transcribing locally…</string>
+    <string name="voice_transcribing_private">Transcribing via private HTTPS…</string>
+    <string name="voice_permission_required">Microphone permission required. Open Settings to grant RECORD_AUDIO.</string>
+    <string name="voice_model_missing">Offline ASR model not found. Place model.int8.onnx &amp; tokens.txt in %1$s</string>
+    <string name="voice_private_url_invalid">Private ASR URL must start with https://</string>
+
+    <string name="sync_passphrase">Sync Room Passphrase</string>
+    <string name="sync_passphrase_set">Configured (stored in Android Keystore)</string>
+    <string name="sync_passphrase_unset">Not set</string>
+    <string name="sync_status_title">Sync Link Status</string>
+
+    <string name="tools_lexicon_quickphrase">Lexicon, QuickPhrases &amp; Calibration</string>
+    <string name="lexicon_manual_sync">Sync Personal Lexicon Now</string>
+    <string name="quickphrase_backup_import">Import QuickPhrases JSON</string>
+    <string name="quickphrase_backup_export">Export QuickPhrases JSON</string>
+</resources>

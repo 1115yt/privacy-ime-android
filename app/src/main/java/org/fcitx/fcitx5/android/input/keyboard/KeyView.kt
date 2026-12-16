@@ -34,11 +34,15 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyDef.Appearance.Variant
 import org.fcitx.fcitx5.android.utils.styledFloat
 import org.fcitx.fcitx5.android.utils.unset
 import splitties.dimensions.dp
+import splitties.views.dsl.constraintlayout.bottomOfParent
 import splitties.views.dsl.constraintlayout.centerHorizontally
 import splitties.views.dsl.constraintlayout.centerInParent
 import splitties.views.dsl.constraintlayout.constraintLayout
+import splitties.views.dsl.constraintlayout.endOfParent
 import splitties.views.dsl.constraintlayout.lParams
 import splitties.views.dsl.constraintlayout.parentId
+import splitties.views.dsl.constraintlayout.startOfParent
+import splitties.views.dsl.constraintlayout.topOfParent
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.imageView
 import splitties.views.dsl.core.lParams
@@ -63,10 +67,15 @@ abstract class KeyView(ctx: Context, val theme: Theme, val def: KeyDef.Appearanc
 
     init {
         val prefs = ThemeManager.prefs
-        bordered = prefs.keyBorder.getValue()
+        val wechatOneToOne = ThemeManager.isWeChatOneToOneActive(theme)
+        bordered = prefs.keyBorder.getValue() || wechatOneToOne
         borderStroke = prefs.keyBorderStroke.getValue()
         rippled = prefs.keyRippleEffect.getValue()
-        radius = dp(prefs.keyRadius.getValue().toFloat())
+        radius = if (wechatOneToOne) {
+            dp(WeChatLayoutSpec.KEY_CORNER_RADIUS_DP)
+        } else {
+            dp(prefs.keyRadius.getValue().toFloat())
+        }
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val hMarginPref =
             if (landscape) prefs.keyHorizontalMarginLandscape else prefs.keyHorizontalMargin
@@ -109,6 +118,15 @@ abstract class KeyView(ctx: Context, val theme: Theme, val def: KeyDef.Appearanc
         isDuplicateParentStateEnabled = true
     }
 
+    fun getAppearanceHitRectInParent(outRect: Rect) {
+        outRect.set(
+            left + appearanceView.left,
+            top + appearanceView.top,
+            left + appearanceView.right,
+            top + appearanceView.bottom
+        )
+    }
+
     init {
         // trigger setEnabled(true)
         isEnabled = true
@@ -124,7 +142,11 @@ abstract class KeyView(ctx: Context, val theme: Theme, val def: KeyDef.Appearanc
                 Variant.Alternative -> theme.altKeyBackgroundColor
                 Variant.Accent -> theme.accentKeyBackgroundColor
             }
-            val borderOrShadowWidth = dp(1)
+            val borderOrShadowWidth = if (ThemeManager.isWeChatOneToOneActive(theme)) {
+                dp(1.5f).roundToInt().coerceAtLeast(1)
+            } else {
+                dp(1)
+            }
             // background: key border
             appearanceView.background = if (borderStroke) borderedKeyBackgroundDrawable(
                 bkgColor, theme.keyShadowColor,
@@ -269,11 +291,59 @@ open class TextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.Text) 
         )
     }
 
+    private var weChatEnText: AutoScaleTextView? = null
+
     init {
         appearanceView.apply {
-            add(mainText, lParams(wrapContent, wrapContent) {
-                centerInParent()
-            })
+            if (def.viewId == R.id.button_lang && theme.isWeChatTheme) {
+                val brackets = imageView {
+                    isClickable = false
+                    isFocusable = false
+                    imageResource = R.drawable.ic_wechat_lang_brackets
+                }
+                val enView = view(::AutoScaleTextView) {
+                    isClickable = false
+                    isFocusable = false
+                    background = null
+                    text = "英"
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5f)
+                    setTextColor(WeChatLayoutSpec.COLOR_SUB_LABEL)
+                }
+                weChatEnText = enView
+                add(brackets, lParams(matchParent, matchParent))
+                add(mainText, lParams(wrapContent, wrapContent) {
+                    topOfParent(dp(5))
+                    startOfParent(dp(6))
+                })
+                add(enView, lParams(wrapContent, wrapContent) {
+                    bottomOfParent(dp(5))
+                    endOfParent(dp(6))
+                })
+                updateWeChatLangState(isChinese = true)
+            } else {
+                add(mainText, lParams(wrapContent, wrapContent) {
+                    centerInParent()
+                })
+            }
+        }
+    }
+
+    fun updateWeChatLangState(isChinese: Boolean) {
+        val enView = weChatEnText ?: return
+        if (isChinese) {
+            mainText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f)
+            mainText.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            mainText.setTextColor(theme.keyTextColor)
+            enView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5f)
+            enView.setTypeface(Typeface.DEFAULT, Typeface.NORMAL)
+            enView.setTextColor(WeChatLayoutSpec.COLOR_SUB_LABEL)
+        } else {
+            mainText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5f)
+            mainText.setTypeface(Typeface.DEFAULT, Typeface.NORMAL)
+            mainText.setTextColor(WeChatLayoutSpec.COLOR_SUB_LABEL)
+            enView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f)
+            enView.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            enView.setTextColor(theme.accentKeyBackgroundColor)
         }
     }
 }
@@ -284,15 +354,17 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
     val altText = view(::AutoScaleTextView) {
         isClickable = false
         isFocusable = false
-        // TODO hardcoded alt text size
-        setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.666667f)
-        setTypeface(typeface, Typeface.BOLD)
+        val isTopCenterStyle =
+            theme.isWeChatTheme || ThemeManager.prefs.punctuationPosition.getValue() == PunctuationPosition.TopCenter
+        setTextSize(TypedValue.COMPLEX_UNIT_DIP, if (isTopCenterStyle) 10f else 10.666667f)
+        setTypeface(typeface, if (isTopCenterStyle) Typeface.NORMAL else Typeface.BOLD)
         text = def.altText
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
         setTextColor(
-            when (def.variant) {
-                Variant.Normal, Variant.AltForeground, Variant.Alternative -> theme.altKeyTextColor
-                Variant.Accent -> theme.accentKeyTextColor
+            when {
+                def.variant == Variant.Accent -> theme.accentKeyTextColor
+                isTopCenterStyle -> WeChatLayoutSpec.COLOR_SUB_LABEL
+                else -> theme.altKeyTextColor
             }
         )
     }
@@ -309,6 +381,7 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
             // reset
             topMargin = 0
             bottomToTop = unset
+            verticalBias = 0.5f
             // set
             topToTop = parentId
             bottomToBottom = parentId
@@ -324,10 +397,29 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
         }
     }
 
+    private fun applyTopCenterAltTextPosition() {
+        mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            topMargin = 0
+            bottomToTop = unset
+            topToTop = parentId
+            bottomToBottom = parentId
+            verticalBias = 0.78f
+        }
+        altText.visibility = View.VISIBLE
+        altText.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            bottomToBottom = unset; bottomMargin = 0
+            rightMargin = 0
+            topToTop = parentId; topMargin = vMargin + dp(2)
+            leftToLeft = parentId
+            rightToRight = parentId
+        }
+    }
+
     private fun applyBottomAltTextPosition() {
         mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
             // reset
             bottomToBottom = unset
+            verticalBias = 0.5f
             // set
             topToTop = parentId; topMargin = vMargin
             bottomToTop = altText.existingOrNewId
@@ -349,6 +441,7 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
             // reset
             topMargin = 0
             bottomToTop = unset
+            verticalBias = 0.5f
             // set
             topToTop = parentId
             bottomToBottom = parentId
@@ -357,18 +450,26 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
     }
 
     private fun applyLayout(orientation: Int) {
-        when (ThemeManager.prefs.punctuationPosition.getValue()) {
+        val pos = ThemeManager.prefs.punctuationPosition.getValue()
+        val effectivePos = if (theme.isWeChatTheme && pos != PunctuationPosition.None) {
+            PunctuationPosition.TopCenter
+        } else {
+            pos
+        }
+        when (effectivePos) {
             PunctuationPosition.Bottom -> when (orientation) {
                 Configuration.ORIENTATION_LANDSCAPE -> applyTopRightAltTextPosition()
                 else -> applyBottomAltTextPosition()
             }
             PunctuationPosition.TopRight -> applyTopRightAltTextPosition()
+            PunctuationPosition.TopCenter -> applyTopCenterAltTextPosition()
             PunctuationPosition.None -> applyNoAltTextPosition()
         }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
-        if (ThemeManager.prefs.punctuationPosition.getValue() == PunctuationPosition.TopRight) {
+        val pos = ThemeManager.prefs.punctuationPosition.getValue()
+        if (theme.isWeChatTheme || pos == PunctuationPosition.TopRight || pos == PunctuationPosition.TopCenter) {
             return
         }
         applyLayout(newConfig.orientation)
@@ -378,7 +479,12 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
 @SuppressLint("ViewConstructor")
 class ImageKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.Image) :
     KeyView(ctx, theme, def) {
-    val img = imageView { configure(theme, def.src, def.variant) }
+    val img = imageView {
+        configure(theme, def.src, def.variant)
+        if (def.viewId == R.id.button_space && theme.isWeChatTheme) {
+            imageTintList = ColorStateList.valueOf(WeChatLayoutSpec.COLOR_SUB_LABEL)
+        }
+    }
 
     init {
         appearanceView.apply {

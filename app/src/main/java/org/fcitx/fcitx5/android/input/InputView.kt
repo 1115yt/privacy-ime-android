@@ -14,9 +14,12 @@ import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InlineSuggestionsResponse
 import android.widget.ImageView
+import android.widget.Toast
 import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
 import androidx.core.view.updateLayoutParams
+import androidx.lifecycle.lifecycleScope
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
@@ -31,18 +34,24 @@ import org.fcitx.fcitx5.android.input.broadcast.PreeditEmptyStateComponent
 import org.fcitx.fcitx5.android.input.broadcast.PunctuationComponent
 import org.fcitx.fcitx5.android.input.broadcast.ReturnKeyDrawableComponent
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateComponent
+import org.fcitx.fcitx5.android.input.debug.WeChatDebugOverlay
 import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase.DisplayMetrics
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase.RealSize
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
+import org.fcitx.fcitx5.android.input.keyboard.WeChatLayoutSpec
 import org.fcitx.fcitx5.android.input.picker.emojiPicker
 import org.fcitx.fcitx5.android.input.picker.emoticonPicker
 import org.fcitx.fcitx5.android.input.picker.symbolPicker
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
 import org.fcitx.fcitx5.android.input.preedit.PreeditComponent
+import org.fcitx.fcitx5.android.input.quickphrase.QuickPhraseWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
+import org.fcitx.fcitx5.android.ui.setup.SetupActivity
 import org.fcitx.fcitx5.android.utils.unset
 import org.fcitx.fcitx5.android.utils.windowManager
+import org.fcitx.fcitx5.android.voice.VoiceInputManager
+import org.fcitx.fcitx5.android.voice.VoiceOverlayUi
 import org.mechdancer.dependency.DynamicScope
 import org.mechdancer.dependency.manager.wrapToUniqueComponent
 import org.mechdancer.dependency.plusAssign
@@ -56,6 +65,7 @@ import splitties.views.dsl.constraintlayout.constraintLayout
 import splitties.views.dsl.constraintlayout.endOfParent
 import splitties.views.dsl.constraintlayout.endToStartOf
 import splitties.views.dsl.constraintlayout.lParams
+import splitties.views.dsl.constraintlayout.matchConstraints
 import splitties.views.dsl.constraintlayout.startOfParent
 import splitties.views.dsl.constraintlayout.startToEndOf
 import splitties.views.dsl.constraintlayout.topOfParent
@@ -75,6 +85,12 @@ class InputView(
 ) : BaseInputView(service, fcitx, theme) {
 
     private val keyBorder by ThemeManager.prefs.keyBorder
+    private val isWeChatOneToOne = ThemeManager.isWeChatOneToOneActive(theme)
+    private var lastNavBarInsetPx = 0
+
+    private val wechatDebugOverlay = WeChatDebugOverlay(context)
+    private val voiceOverlayUi = VoiceOverlayUi(context, theme)
+    private val voiceInputManager = VoiceInputManager(context, service.lifecycleScope)
 
     private val customBackground = imageView {
         scaleType = ImageView.ScaleType.CENTER_CROP
@@ -154,19 +170,25 @@ class InputView(
         keyboardHeightPercentBase,
     )
 
+    private fun getFullScreenHeightPx(): Int {
+        val realY = Point().also {
+            @Suppress("DEPRECATION")
+            val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                context.display ?: context.windowManager.defaultDisplay
+            } else {
+                context.windowManager.defaultDisplay
+            }
+            display.getRealSize(it)
+        }.y
+        return if (realY > 0) realY else resources.displayMetrics.heightPixels
+    }
+
     private val keyboardHeightPx: Int
         get() {
             val baseType = keyboardHeightPercentBase.getValue()
             val base = when (baseType) {
                 DisplayMetrics -> resources.displayMetrics.heightPixels
-                RealSize -> Point().also {
-                    @Suppress("DEPRECATION")
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        context.display
-                    } else {
-                        context.windowManager.defaultDisplay
-                    }.getRealSize(it)
-                }.y
+                RealSize -> getFullScreenHeightPx()
             }
             val percent = when (resources.configuration.orientation) {
                 Configuration.ORIENTATION_LANDSCAPE -> keyboardHeightPercentLandscape
@@ -210,6 +232,11 @@ class InputView(
         // restore punctuation mapping in case of InputView recreation
         fcitx.launchOnReady {
             punctuation.updatePunctuationMapping(it.statusAreaActionsCached)
+            runCatching {
+                SetupActivity.ensureWeChatOfflineProfileOnce(context, it)
+            }.onFailure { err ->
+                Timber.w(err, "Failed to ensure WeChat offline profile")
+            }
         }
 
         // make sure KeyboardWindow's view has been created before it receives any broadcast
@@ -220,9 +247,67 @@ class InputView(
         // show KeyboardWindow by default
         windowManager.attachWindow(KeyboardWindow)
 
+        commonKeyActionListener.onQuickPhraseRequestListener = {
+            windowManager.attachWindow(QuickPhraseWindow())
+        }
+        commonKeyActionListener.onVoiceInputStartListener = {
+            val started = voiceInputManager.startRecording(
+                onStarted = {
+                    keyboardWindow.setVoiceRecordingActive(true)
+                    voiceOverlayUi.showListening(context.getString(R.string.voice_listening))
+                },
+                onRms = { rms ->
+                    voiceOverlayUi.updateRms(rms)
+                },
+                onError = { msg ->
+                    keyboardWindow.setVoiceRecordingActive(false)
+                    voiceOverlayUi.hide()
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
+            )
+            if (!started) {
+                keyboardWindow.setVoiceRecordingActive(false)
+            }
+        }
+        commonKeyActionListener.onVoiceInputFinishListener = {
+            keyboardWindow.setVoiceRecordingActive(false)
+            voiceInputManager.stopAndTranscribe(
+                onTranscribing = { isPrivate ->
+                    voiceOverlayUi.showTranscribing(
+                        context.getString(
+                            if (isPrivate) R.string.voice_transcribing_private
+                            else R.string.voice_transcribing
+                        )
+                    )
+                },
+                onResult = { text ->
+                    voiceOverlayUi.hide()
+                    if (text.isNotBlank()) {
+                        service.commitText(text)
+                    }
+                },
+                onError = { msg ->
+                    voiceOverlayUi.hide()
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
+            )
+        }
+        commonKeyActionListener.onVoiceInputCancelListener = {
+            keyboardWindow.setVoiceRecordingActive(false)
+            voiceInputManager.cancelRecording()
+            voiceOverlayUi.hide()
+        }
+        keyboardWindow.onVoiceTouchEndListener = { cancelled ->
+            if (cancelled) {
+                commonKeyActionListener.notifyVoiceInputCancel()
+            } else {
+                commonKeyActionListener.notifyVoiceInputFinish()
+            }
+        }
+
         broadcaster.onImeUpdate(fcitx.runImmediately { inputMethodEntryCached })
 
-        customBackground.imageDrawable = theme.backgroundDrawable(keyBorder)
+        customBackground.imageDrawable = theme.backgroundDrawable(keyBorder || isWeChatOneToOne)
 
         keyboardView = constraintLayout {
             // allow MotionEvent to be delivered to keyboard while pressing on padding views.
@@ -259,6 +344,12 @@ class InputView(
                 endToStartOf(rightPaddingSpace)
                 bottomOfParent()
             })
+            add(wechatDebugOverlay, lParams(matchConstraints, matchConstraints) {
+                topOfParent()
+                bottomOfParent()
+                startOfParent()
+                endOfParent()
+            })
         }
 
         updateKeyboardSize()
@@ -271,6 +362,11 @@ class InputView(
             centerHorizontally()
             bottomOfParent()
         })
+        add(voiceOverlayUi.root, lParams(wrapContent, wrapContent) {
+            centerHorizontally()
+            above(keyboardView)
+            bottomMargin = dp(8)
+        })
         add(popup.root, lParams(matchParent, matchParent) {
             centerVertically()
             centerHorizontally()
@@ -281,13 +377,31 @@ class InputView(
     }
 
     private fun updateKeyboardSize() {
-        windowManager.view.updateLayoutParams {
-            height = keyboardHeightPx
+        if (isWeChatOneToOne) {
+            val screenH = getFullScreenHeightPx()
+            kawaiiBar.view.updateLayoutParams {
+                height = WeChatLayoutSpec.barHeightPx(screenH)
+            }
+            windowManager.view.updateLayoutParams {
+                height = WeChatLayoutSpec.keyboardAreaHeightPx(screenH)
+            }
+            bottomPaddingSpace.updateLayoutParams<LayoutParams> {
+                height = WeChatLayoutSpec.bottomPaddingHeightPx(screenH, lastNavBarInsetPx)
+                bottomMargin = 0
+            }
+            bottomPaddingSpace.setBackgroundColor(theme.bottomBarColor)
+        } else {
+            kawaiiBar.view.updateLayoutParams {
+                height = dp(KawaiiBarComponent.HEIGHT)
+            }
+            windowManager.view.updateLayoutParams {
+                height = keyboardHeightPx
+            }
+            bottomPaddingSpace.updateLayoutParams {
+                height = keyboardBottomPaddingPx
+            }
         }
-        bottomPaddingSpace.updateLayoutParams {
-            height = keyboardBottomPaddingPx
-        }
-        val sidePadding = keyboardSidePaddingPx
+        val sidePadding = if (isWeChatOneToOne) 0 else keyboardSidePaddingPx
         if (sidePadding == 0) {
             // hide side padding space views when unnecessary
             leftPaddingSpace.visibility = GONE
@@ -319,8 +433,18 @@ class InputView(
     }
 
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
-        bottomPaddingSpace.updateLayoutParams<LayoutParams> {
-            bottomMargin = getNavBarBottomInset(insets)
+        val navInset = getNavBarBottomInset(insets)
+        lastNavBarInsetPx = navInset
+        if (isWeChatOneToOne) {
+            val screenH = getFullScreenHeightPx()
+            bottomPaddingSpace.updateLayoutParams<LayoutParams> {
+                height = WeChatLayoutSpec.bottomPaddingHeightPx(screenH, navInset)
+                bottomMargin = 0
+            }
+        } else {
+            bottomPaddingSpace.updateLayoutParams<LayoutParams> {
+                bottomMargin = navInset
+            }
         }
         return insets
     }
@@ -382,7 +506,18 @@ class InputView(
         return kawaiiBar.handleInlineSuggestions(response)
     }
 
+    fun refreshOtpState() {
+        kawaiiBar.refreshOtpState()
+    }
+
+    fun cancelVoiceInput() {
+        keyboardWindow.setVoiceRecordingActive(false)
+        voiceInputManager.cancelRecording()
+        voiceOverlayUi.hide()
+    }
+
     override fun onDetachedFromWindow() {
+        cancelVoiceInput()
         advancedPrefs.unregisterOnChangeListener(onKeyboardSizeChangeListener)
         keyboardPrefs.unregisterOnChangeListener(onKeyboardSizeChangeListener)
         // clear DynamicScope, implies that InputView should not be attached again after detached.

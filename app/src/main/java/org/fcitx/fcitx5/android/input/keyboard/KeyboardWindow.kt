@@ -76,6 +76,12 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
 
     private val currentKeyboard: BaseKeyboard? get() = keyboards[currentKeyboardName]
 
+    var onVoiceTouchEndListener: ((cancelled: Boolean) -> Unit)? = null
+
+    fun setVoiceRecordingActive(active: Boolean) {
+        currentKeyboard?.voiceRecordingActive = active
+    }
+
     private val keyActionListener = KeyActionListener { it, source ->
         if (it is KeyAction.LayoutSwitchAction) {
             switchLayout(it.act)
@@ -97,10 +103,12 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
 
     private fun detachCurrentLayout() {
         currentKeyboard?.also {
+            it.voiceRecordingActive = false
             it.onDetach()
             keyboardView.removeView(it)
             it.keyActionListener = null
             it.popupActionListener = null
+            it.onVoiceTouchEndListener = null
         }
     }
 
@@ -109,6 +117,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         currentKeyboard?.let {
             it.keyActionListener = keyActionListener
             it.popupActionListener = popupActionListener
+            it.onVoiceTouchEndListener = onVoiceTouchEndListener
             keyboardView.apply { add(it, lParams(matchParent, matchParent)) }
             it.onAttach()
             it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
@@ -163,6 +172,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
         currentKeyboard?.let {
             it.keyActionListener = keyActionListener
             it.popupActionListener = popupActionListener
+            it.onVoiceTouchEndListener = onVoiceTouchEndListener
             it.onAttach()
         }
         notifyBarLayoutChanged()
@@ -170,9 +180,11 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
 
     override fun onDetached() {
         currentKeyboard?.let {
+            it.voiceRecordingActive = false
             it.onDetach()
             it.keyActionListener = null
             it.popupActionListener = null
+            it.onVoiceTouchEndListener = null
         }
         popup.dismissAll()
     }

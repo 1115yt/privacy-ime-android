@@ -329,3 +329,166 @@ class NumPadKey(
         Behavior.Press(KeyAction.SymAction(KeySym(sym), NumLockState))
     )
 )
+
+fun punctuationKeyAction(punctuation: String): KeyAction {
+    return if (WeChatLayoutSpec.isAsciiPrintable(punctuation)) {
+        KeyAction.FcitxKeyAction(punctuation)
+    } else {
+        KeyAction.CommitAction(punctuation)
+    }
+}
+
+class WeChatAlphabetKey(
+    val character: String,
+    val punctuation: String,
+    percentWidth: Float,
+    variant: Variant = Variant.Normal
+) : KeyDef(
+    Appearance.AltText(
+        displayText = character,
+        altText = punctuation,
+        textSize = 21f,
+        percentWidth = percentWidth,
+        variant = variant,
+        border = Border.On,
+        margin = false
+    ),
+    setOf(
+        Behavior.Press(KeyAction.FcitxKeyAction(character)),
+        Behavior.Swipe(punctuationKeyAction(punctuation)),
+        Behavior.LongPress(punctuationKeyAction(punctuation))
+    ),
+    arrayOf(
+        Popup.AltPreview(character, punctuation)
+    )
+)
+
+class WeChatCapsKey(percentWidth: Float = 0.122f) : KeyDef(
+    Appearance.Image(
+        src = R.drawable.ic_capslock_none,
+        viewId = R.id.button_caps,
+        percentWidth = percentWidth,
+        variant = Variant.Alternative,
+        border = Border.On,
+        margin = false
+    ),
+    setOf(
+        Behavior.Press(KeyAction.CapsAction(false)),
+        Behavior.LongPress(KeyAction.CapsAction(true)),
+        Behavior.DoubleTap(KeyAction.CapsAction(true))
+    )
+)
+
+class WeChatBackspaceKey(percentWidth: Float = 0.122f) : KeyDef(
+    Appearance.Image(
+        src = R.drawable.ic_wechat_backspace,
+        percentWidth = percentWidth,
+        variant = Variant.Alternative,
+        border = Border.On,
+        margin = false,
+        viewId = R.id.button_backspace,
+        soundEffect = InputFeedbacks.SoundEffect.Delete
+    ),
+    setOf(
+        Behavior.Press(KeyAction.SymAction(KeySym(FcitxKeyMapping.FcitxKey_BackSpace))),
+        Behavior.Repeat(KeyAction.SymAction(KeySym(FcitxKeyMapping.FcitxKey_BackSpace)))
+    )
+)
+
+class WeChatLayoutSwitchKey(
+    displayText: String = "123",
+    val to: String = "",
+    percentWidth: Float = 0.136f
+) : KeyDef(
+    Appearance.Text(
+        displayText = displayText,
+        textSize = 15f,
+        textStyle = Typeface.NORMAL,
+        percentWidth = percentWidth,
+        variant = Variant.Alternative,
+        border = Border.On,
+        margin = false
+    ),
+    setOf(
+        Behavior.Press(KeyAction.LayoutSwitchAction(to))
+    )
+)
+
+class WeChatEmojiKey(percentWidth: Float = 0.089f) : KeyDef(
+    Appearance.Image(
+        src = R.drawable.ic_baseline_tag_faces_24,
+        percentWidth = percentWidth,
+        variant = Variant.Alternative,
+        border = Border.On,
+        margin = false
+    ),
+    setOf(
+        Behavior.Press(KeyAction.PickerSwitchAction(PickerWindow.Key.Emoji))
+    )
+)
+
+class WeChatDotKey(percentWidth: Float = 0.084f) : KeyDef(
+    Appearance.Text(
+        displayText = ".",
+        textSize = 22f,
+        percentWidth = percentWidth,
+        variant = Variant.Normal,
+        border = Border.On,
+        margin = false
+    ),
+    setOf(
+        Behavior.Press(KeyAction.FcitxKeyAction("."))
+    ),
+    arrayOf(
+        Popup.Preview(".")
+    )
+)
+
+class WeChatSpaceKey(percentWidth: Float = 0.311f) : KeyDef(
+    Appearance.Image(
+        src = R.drawable.ic_wechat_mic,
+        percentWidth = percentWidth,
+        variant = Variant.Normal,
+        border = Border.On,
+        margin = false,
+        viewId = R.id.button_space,
+        soundEffect = InputFeedbacks.SoundEffect.SpaceBar
+    ),
+    setOf(
+        Behavior.Press(KeyAction.SymAction(KeySym(FcitxKeyMapping.FcitxKey_space))),
+        Behavior.LongPress(KeyAction.SpaceLongPressAction)
+    )
+)
+
+class WeChatLangKey(percentWidth: Float = 0.098f) : KeyDef(
+    Appearance.Text(
+        displayText = "中",
+        textSize = 14f,
+        percentWidth = percentWidth,
+        variant = Variant.Normal,
+        border = Border.On,
+        margin = false,
+        viewId = R.id.button_lang
+    ),
+    setOf(
+        Behavior.Press(KeyAction.LangSwitchAction),
+        Behavior.LongPress(KeyAction.ShowInputMethodPickerAction)
+    )
+)
+
+class WeChatReturnKey(percentWidth: Float = 0.204f) : KeyDef(
+    Appearance.Text(
+        displayText = "换行",
+        textSize = 16f,
+        textStyle = Typeface.NORMAL,
+        percentWidth = percentWidth,
+        variant = Variant.Accent,
+        border = Border.On,
+        margin = false,
+        viewId = R.id.button_return,
+        soundEffect = InputFeedbacks.SoundEffect.Return
+    ),
+    setOf(
+        Behavior.Press(KeyAction.SymAction(KeySym(FcitxKeyMapping.FcitxKey_Return)))
+    )
+)

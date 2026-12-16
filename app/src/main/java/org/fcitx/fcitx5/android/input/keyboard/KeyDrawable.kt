@@ -55,8 +55,13 @@ fun shadowedKeyBackgroundDrawable(
         radiusDrawable(radius, bkgColor),
     )
 ).apply {
-    setLayerInset(0, hMargin, vMargin, hMargin, vMargin - shadowWidth)
-    setLayerInset(1, hMargin, vMargin, hMargin, vMargin)
+    if (vMargin >= shadowWidth) {
+        setLayerInset(0, hMargin, vMargin, hMargin, vMargin - shadowWidth)
+        setLayerInset(1, hMargin, vMargin, hMargin, vMargin)
+    } else {
+        setLayerInset(0, hMargin, vMargin + shadowWidth, hMargin, vMargin)
+        setLayerInset(1, hMargin, vMargin, hMargin, vMargin + shadowWidth)
+    }
 }
 
 fun borderedKeyBackgroundDrawable(

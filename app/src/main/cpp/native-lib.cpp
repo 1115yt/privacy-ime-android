@@ -1173,6 +1173,42 @@ Java_org_fcitx_fcitx5_android_data_pinyin_PinyinDictManager_pinyinDictConv(JNIEn
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_org_fcitx_fcitx5_android_data_lexicon_LexiconSyncManager_exportLibimeUserDict(JNIEnv *env, jclass clazz, jstring userDictPath, jstring outTextPath) {
+    using namespace libime;
+    PinyinDictionary dict;
+    try {
+        dict.load(PinyinDictionary::UserDict, *CString(env, userDictPath), PinyinDictFormat::Binary);
+        std::ofstream out(*CString(env, outTextPath), std::ios::out | std::ios::binary);
+        if (!out.is_open()) {
+            throwJavaException(env, "Unable to open output text dictionary file");
+            return;
+        }
+        dict.save(PinyinDictionary::UserDict, out, PinyinDictFormat::Text);
+    } catch (const std::exception &e) {
+        throwJavaException(env, e.what());
+    }
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_org_fcitx_fcitx5_android_data_lexicon_LexiconSyncManager_importLibimeTextToSystemDict(JNIEnv *env, jclass clazz, jstring inTextPath, jstring outDictPath) {
+    using namespace libime;
+    PinyinDictionary dict;
+    try {
+        dict.load(PinyinDictionary::SystemDict, *CString(env, inTextPath), PinyinDictFormat::Text);
+        std::ofstream out(*CString(env, outDictPath), std::ios::out | std::ios::binary);
+        if (!out.is_open()) {
+            throwJavaException(env, "Unable to open output binary dictionary file");
+            return;
+        }
+        dict.save(PinyinDictionary::SystemDict, out, PinyinDictFormat::Binary);
+    } catch (const std::exception &e) {
+        throwJavaException(env, e.what());
+    }
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_org_fcitx_fcitx5_android_data_table_TableManager_tableDictConv(JNIEnv *env, jclass clazz, jstring src, jstring dest, jboolean mode) {
     using namespace libime;
     TableBasedDictionary dict;

@@ -5,6 +5,9 @@
 package org.fcitx.fcitx5.android.input.bar.ui
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.transition.Slide
 import android.transition.TransitionManager
 import android.transition.TransitionSet
@@ -13,18 +16,23 @@ import android.view.Gravity
 import android.view.animation.AlphaAnimation
 import android.view.animation.AnimationSet
 import android.view.animation.TranslateAnimation
+import android.widget.ImageView
 import android.widget.Space
 import android.widget.ViewAnimator
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
+import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.bar.ui.idle.ButtonsBarUi
 import org.fcitx.fcitx5.android.input.bar.ui.idle.ClipboardSuggestionUi
 import org.fcitx.fcitx5.android.input.bar.ui.idle.InlineSuggestionsUi
 import org.fcitx.fcitx5.android.input.bar.ui.idle.NumberRow
+import org.fcitx.fcitx5.android.input.bar.ui.idle.OtpSuggestionUi
 import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
+import org.fcitx.fcitx5.android.input.keyboard.WeChatLayoutSpec
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
+import org.fcitx.fcitx5.android.utils.borderlessRippleDrawable
 import splitties.dimensions.dp
 import splitties.views.dsl.constraintlayout.after
 import splitties.views.dsl.constraintlayout.before
@@ -50,11 +58,13 @@ class IdleUi(
 ) : Ui {
 
     enum class State {
-        Empty, Toolbar, Clipboard, NumberRow, InlineSuggestion
+        Empty, Toolbar, Clipboard, NumberRow, InlineSuggestion, Otp
     }
 
     var currentState = State.Empty
         private set
+
+    private val isWeChatMode = ThemeManager.isWeChatOneToOneActive(theme)
 
     private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
 
@@ -64,18 +74,56 @@ class IdleUi(
         if (ctx.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_LTR) 1f else -1f
     }
 
+    private fun weChatCircleBackground(): LayerDrawable {
+        val shadow = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0x18000000)
+        }
+        val face = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(WeChatLayoutSpec.COLOR_KEY_WHITE)
+        }
+        val shadowOffset = ctx.dp(1)
+        return LayerDrawable(arrayOf(shadow, face)).apply {
+            setLayerInset(0, 0, shadowOffset, 0, 0)
+            setLayerInset(1, 0, 0, 0, shadowOffset)
+        }
+    }
+
+    private fun applyWeChatCircleStyle(button: ToolButton) {
+        button.background = weChatCircleBackground()
+        button.foreground = borderlessRippleDrawable(theme.keyPressHighlightColor, ctx.dp(18))
+    }
+
     private val menuButtonRotation
         get() = when {
             inPrivate -> 0f
+            isWeChatMode -> 0f
             currentState == State.Toolbar -> 90f * translateDirection
             else -> -90f * translateDirection
         }
 
-    val menuButton = ToolButton(ctx, R.drawable.ic_baseline_expand_more_24, theme).apply {
+    val menuButton = ToolButton(
+        ctx,
+        if (isWeChatMode) R.drawable.ic_wechat_logo else R.drawable.ic_baseline_expand_more_24,
+        theme
+    ).apply {
+        if (isWeChatMode) {
+            applyWeChatCircleStyle(this)
+            (getChildAt(0) as? ImageView)?.imageTintList = null
+        }
         iconRotation = menuButtonRotation
     }
 
-    val hideKeyboardButton = ToolButton(ctx, R.drawable.ic_baseline_arrow_drop_down_24, theme)
+    val hideKeyboardButton = ToolButton(
+        ctx,
+        if (isWeChatMode) R.drawable.ic_wechat_collapse else R.drawable.ic_baseline_arrow_drop_down_24,
+        theme
+    ).apply {
+        if (isWeChatMode) {
+            applyWeChatCircleStyle(this)
+        }
+    }
 
     val emptyBar = Space(ctx)
 
@@ -89,11 +137,14 @@ class IdleUi(
 
     val inlineSuggestionsBar = InlineSuggestionsUi(ctx)
 
+    val otpUi = OtpSuggestionUi(ctx, theme)
+
     private val animator = ViewAnimator(ctx).apply {
         add(emptyBar, lParams(matchParent, matchParent))
         add(buttonsUi.root, lParams(matchParent, matchParent))
         add(clipboardUi.root, lParams(matchParent, matchParent))
         add(inlineSuggestionsBar.root, lParams(matchParent, matchParent))
+        add(otpUi.root, lParams(matchParent, matchParent))
     }
 
     private val inAnimation by lazy {
@@ -114,13 +165,13 @@ class IdleUi(
     }
 
     private val idleBody = constraintLayout {
-        val size = dp(KawaiiBarComponent.HEIGHT)
+        val size = if (isWeChatMode) dp(36) else dp(KawaiiBarComponent.HEIGHT)
         add(menuButton, lParams(size, size) {
-            startOfParent()
+            startOfParent(if (isWeChatMode) dp(10) else 0)
             centerVertically()
         })
         add(hideKeyboardButton, lParams(size, size) {
-            endOfParent()
+            endOfParent(if (isWeChatMode) dp(10) else 0)
             centerVertically()
         })
         add(animator, lParams(matchConstraints, matchParent) {
@@ -144,10 +195,15 @@ class IdleUi(
     }
 
     private fun updateMenuButtonIcon() {
-        menuButton.setIcon(
-            if (inPrivate) R.drawable.ic_view_private
-            else R.drawable.ic_baseline_expand_more_24
-        )
+        val icon = when {
+            inPrivate -> R.drawable.ic_view_private
+            isWeChatMode -> R.drawable.ic_wechat_logo
+            else -> R.drawable.ic_baseline_expand_more_24
+        }
+        menuButton.setIcon(icon)
+        (menuButton.getChildAt(0) as? ImageView)?.imageTintList =
+            if (isWeChatMode && !inPrivate) null
+            else ColorStateList.valueOf(theme.altKeyTextColor)
     }
 
     private fun updateMenuButtonContentDescription() {
@@ -172,11 +228,13 @@ class IdleUi(
     }
 
     fun setHideKeyboardIsVoiceInput(isVoiceInput: Boolean, callback: View.OnClickListener) {
-        if (isVoiceInput) {
+        if (isVoiceInput && !isWeChatMode) {
             hideKeyboardButton.setIcon(R.drawable.ic_baseline_keyboard_voice_24)
             hideKeyboardButton.contentDescription = ctx.getString(R.string.switch_to_voice_input)
         } else {
-            hideKeyboardButton.setIcon(R.drawable.ic_baseline_arrow_drop_down_24)
+            hideKeyboardButton.setIcon(
+                if (isWeChatMode) R.drawable.ic_wechat_collapse else R.drawable.ic_baseline_arrow_drop_down_24
+            )
             hideKeyboardButton.contentDescription = ctx.getString(R.string.hide_keyboard)
         }
         hideKeyboardButton.setOnClickListener(callback)
@@ -223,6 +281,7 @@ class IdleUi(
             State.Clipboard -> animator.displayedChild = 2
             State.NumberRow -> {}
             State.InlineSuggestion -> animator.displayedChild = 3
+            State.Otp -> animator.displayedChild = 4
         }
         if (state == State.NumberRow) {
             numberRow.keyActionListener = commonKeyActionListener.listener

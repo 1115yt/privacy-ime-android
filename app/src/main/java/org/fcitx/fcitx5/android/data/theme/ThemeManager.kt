@@ -24,6 +24,7 @@ object ThemeManager {
     }
 
     val BuiltinThemes = listOf(
+        ThemePreset.WeChatLight,
         ThemePreset.MaterialLight,
         ThemePreset.MaterialDark,
         ThemePreset.PixelLight,
@@ -35,7 +36,7 @@ object ThemeManager {
         ThemePreset.AMOLEDBlack,
     )
 
-    val DefaultTheme = ThemePreset.PixelDark
+    val DefaultTheme = ThemePreset.WeChatLight
 
     private var monetThemes = listOf(ThemeMonet.getLight(), ThemeMonet.getDark())
 
@@ -121,8 +122,15 @@ object ThemeManager {
         }.getValue()
     }
 
+    fun isWeChatOneToOneActive(theme: Theme = activeTheme): Boolean {
+        return theme.isWeChatTheme && prefs.wechatOneToOneLayout.getValue()
+    }
+
     @Keep
     private val onThemePrefsChange = ManagedPreferenceProvider.OnChangeListener { key ->
+        if (key == prefs.wechatDebugOverlay.key) {
+            return@OnChangeListener
+        }
         if (prefs.dayNightModePrefNames.contains(key)) {
             activeTheme = evaluateActiveTheme()
         } else {

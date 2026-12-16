@@ -55,6 +55,12 @@ sealed class Theme : Parcelable {
     abstract val genericActiveBackgroundColor: Int
     abstract val genericActiveForegroundColor: Int
 
+    open val bottomBarColor: Int
+        get() = if (isWeChatTheme) 0xffd8d9de.toInt() else backgroundColor
+
+    val isWeChatTheme: Boolean
+        get() = name == "WeChatLight" || name.startsWith("WeChatLight#")
+
     open fun backgroundDrawable(keyBorder: Boolean = false): Drawable {
         return ColorDrawable(if (keyBorder) backgroundColor else keyboardColor)
     }

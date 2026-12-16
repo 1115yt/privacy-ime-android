@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="punctuation_pos_top_center">Top Center</string>
+    <string name="space_behavior_voice_input">Voice input (hold to talk)</string>
+    <string name="wechat_one_to_one_layout">WeChat 1:1 layout</string>
+    <string name="wechat_debug_overlay">WeChat 30% reference overlay</string>
+    <string name="wechat_trad_toggle">Traditional Chinese</string>
+    <string name="wechat_quickphrase">Quick phrases</string>
+    <string name="wechat_trad_label">繁</string>
+    <string name="wechat_lang_zh">中</string>
+    <string name="wechat_lang_en">英</string>
+    <string name="wechat_return_go">前往</string>
+    <string name="wechat_return_search">搜索</string>
+    <string name="wechat_return_send">发送</string>
+    <string name="wechat_return_done">完成</string>
+    <string name="wechat_return_next">下一项</string>
+    <string name="wechat_return_prev">上一项</string>
+    <string name="wechat_return_newline">换行</string>
+</resources>

@@ -16,6 +16,7 @@ import org.fcitx.fcitx5.android.core.KeyStates
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.theme.Theme
+import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.popup.PopupAction
 import splitties.views.imageResource
 
@@ -23,7 +24,12 @@ import splitties.views.imageResource
 class TextKeyboard(
     context: Context,
     theme: Theme
-) : BaseKeyboard(context, theme, Layout) {
+) : BaseKeyboard(
+    context,
+    theme,
+    if (ThemeManager.isWeChatOneToOneActive(theme)) WeChatLayout else Layout,
+    wechatRowSpecs = if (ThemeManager.isWeChatOneToOneActive(theme)) WeChatLayoutSpec.Rows else null
+) {
 
     enum class CapsState { None, Once, Lock }
 
@@ -74,14 +80,36 @@ class TextKeyboard(
                 ReturnKey()
             )
         )
+
+        val WeChatLayout: List<List<KeyDef>> = listOf(
+            WeChatLayoutSpec.Row1SubLabels.map { (ch, sub) ->
+                WeChatAlphabetKey(ch, sub, 0.087f)
+            },
+            WeChatLayoutSpec.Row2SubLabels.map { (ch, sub) ->
+                WeChatAlphabetKey(ch, sub, 0.087f)
+            },
+            listOf(WeChatCapsKey(0.122f)) +
+                WeChatLayoutSpec.Row3SubLabels.map { (ch, sub) ->
+                    WeChatAlphabetKey(ch, sub, 0.087f)
+                } +
+                listOf(WeChatBackspaceKey(0.122f)),
+            listOf(
+                WeChatLayoutSwitchKey("123", "", 0.136f),
+                WeChatEmojiKey(0.089f),
+                WeChatDotKey(0.084f),
+                WeChatSpaceKey(0.311f),
+                WeChatLangKey(0.098f),
+                WeChatReturnKey(0.204f)
+            )
+        )
     }
 
     val caps: ImageKeyView by lazy { findViewById(R.id.button_caps) }
     val backspace: ImageKeyView by lazy { findViewById(R.id.button_backspace) }
     val quickphrase: ImageKeyView by lazy { findViewById(R.id.button_quickphrase) }
-    val lang: ImageKeyView by lazy { findViewById(R.id.button_lang) }
-    val space: TextKeyView by lazy { findViewById(R.id.button_space) }
-    val `return`: ImageKeyView by lazy { findViewById(R.id.button_return) }
+    val lang: KeyView by lazy { findViewById(R.id.button_lang) }
+    val space: KeyView by lazy { findViewById(R.id.button_space) }
+    val `return`: KeyView by lazy { findViewById(R.id.button_return) }
 
     private val showLangSwitchKey = AppPrefs.getInstance().keyboard.showLangSwitchKey
 
@@ -116,30 +144,34 @@ class TextKeyboard(
     override fun onAction(action: KeyAction, source: KeyActionListener.Source) {
         var transformed = action
         when (action) {
-            is KeyAction.FcitxKeyAction -> when (source) {
-                KeyActionListener.Source.Keyboard -> {
-                    when (capsState) {
-                        CapsState.None -> {
-                            transformed = action.copy(act = action.act.lowercase())
-                        }
-                        CapsState.Once -> {
-                            transformed = action.copy(
-                                act = action.act.uppercase(),
-                                states = KeyStates(KeyState.Virtual, KeyState.Shift)
-                            )
-                            switchCapsState()
-                        }
-                        CapsState.Lock -> {
-                            transformed = action.copy(
-                                act = action.act.uppercase(),
-                                states = KeyStates(KeyState.Virtual, KeyState.CapsLock)
-                            )
+            is KeyAction.FcitxKeyAction -> {
+                if (!WeChatLayoutSpec.isAsciiPrintable(action.act)) {
+                    transformed = KeyAction.CommitAction(action.act)
+                } else when (source) {
+                    KeyActionListener.Source.Keyboard -> {
+                        when (capsState) {
+                            CapsState.None -> {
+                                transformed = action.copy(act = action.act.lowercase())
+                            }
+                            CapsState.Once -> {
+                                transformed = action.copy(
+                                    act = action.act.uppercase(),
+                                    states = KeyStates(KeyState.Virtual, KeyState.Shift)
+                                )
+                                switchCapsState()
+                            }
+                            CapsState.Lock -> {
+                                transformed = action.copy(
+                                    act = action.act.uppercase(),
+                                    states = KeyStates(KeyState.Virtual, KeyState.CapsLock)
+                                )
+                            }
                         }
                     }
-                }
-                KeyActionListener.Source.Popup -> {
-                    if (capsState == CapsState.Once) {
-                        switchCapsState()
+                    KeyActionListener.Source.Popup -> {
+                        if (capsState == CapsState.Once) {
+                            switchCapsState()
+                        }
                     }
                 }
             }
@@ -156,7 +188,21 @@ class TextKeyboard(
     }
 
     override fun onReturnDrawableUpdate(returnDrawable: Int) {
-        `return`.img.imageResource = returnDrawable
+        when (val r = `return`) {
+            is ImageKeyView -> r.img.imageResource = returnDrawable
+            is TextKeyView -> {
+                val labelRes = when (returnDrawable) {
+                    R.drawable.ic_baseline_arrow_forward_24 -> R.string.wechat_return_go
+                    R.drawable.ic_baseline_search_24 -> R.string.wechat_return_search
+                    R.drawable.ic_baseline_send_24 -> R.string.wechat_return_send
+                    R.drawable.ic_baseline_done_24 -> R.string.wechat_return_done
+                    R.drawable.ic_baseline_keyboard_tab_24 -> R.string.wechat_return_next
+                    R.drawable.ic_baseline_keyboard_tab_reverse_24 -> R.string.wechat_return_prev
+                    else -> R.string.wechat_return_newline
+                }
+                r.mainText.text = context.getString(labelRes)
+            }
+        }
     }
 
     override fun onPunctuationUpdate(mapping: Map<String, String>) {
@@ -165,9 +211,15 @@ class TextKeyboard(
     }
 
     override fun onInputMethodUpdate(ime: InputMethodEntry) {
-        space.mainText.text = buildString {
-            append(ime.displayName)
-            ime.subMode.run { label.ifEmpty { name.ifEmpty { null } } }?.let { append(" ($it)") }
+        if (isWeChatOneToOne) {
+            val isChinese = ime.uniqueName != "keyboard-us" &&
+                (ime.languageCode.isEmpty() || ime.languageCode.startsWith("zh"))
+            (lang as? TextKeyView)?.updateWeChatLangState(isChinese)
+        } else {
+            (space as? TextKeyView)?.mainText?.text = buildString {
+                append(ime.displayName)
+                ime.subMode.run { label.ifEmpty { name.ifEmpty { null } } }?.let { append(" ($it)") }
+            }
         }
         if (capsState != CapsState.None) {
             switchCapsState()
@@ -230,12 +282,12 @@ class TextKeyboard(
     }
 
     private fun updateLangSwitchKey(visible: Boolean) {
-        lang.visibility = if (visible) View.VISIBLE else View.GONE
+        lang.visibility = if (isWeChatOneToOne || visible) View.VISIBLE else View.GONE
     }
 
     private fun updateAlphabetKeys() {
         textKeys.forEach {
-            if (it.def !is KeyDef.Appearance.AltText) return
+            if (it.def !is KeyDef.Appearance.AltText) return@forEach
             it.mainText.text = it.def.displayText.let { str ->
                 if (str.length != 1 || !str[0].isLetter()) return@forEach
                 if (keepLettersUppercase) str.uppercase() else transformAlphabet(str)
@@ -246,12 +298,15 @@ class TextKeyboard(
     private fun updatePunctuationKeys() {
         textKeys.forEach {
             if (it is AltTextKeyView) {
-                it.def as KeyDef.Appearance.AltText
-                it.altText.text = transformPunctuation(it.def.altText)
+                if (!isWeChatOneToOne) {
+                    it.def as KeyDef.Appearance.AltText
+                    it.altText.text = transformPunctuation(it.def.altText)
+                }
             } else {
-                it.def as KeyDef.Appearance.Text
-                it.mainText.text = it.def.displayText.let { str ->
-                    if (str[0].run { isLetter() || isWhitespace() }) return@forEach
+                val def = it.def as? KeyDef.Appearance.Text ?: return@forEach
+                if (def.viewId == R.id.button_lang || def.viewId == R.id.button_return) return@forEach
+                it.mainText.text = def.displayText.let { str ->
+                    if (str.isEmpty() || str[0].run { isLetter() || isWhitespace() }) return@forEach
                     transformPunctuation(str)
                 }
             }

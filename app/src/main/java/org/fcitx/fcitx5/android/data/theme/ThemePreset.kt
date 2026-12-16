@@ -6,6 +6,32 @@ package org.fcitx.fcitx5.android.data.theme
 
 object ThemePreset {
 
+    val WeChatLight = Theme.Builtin(
+        name = "WeChatLight",
+        isDark = false,
+        backgroundColor = 0xffdfe0e5,
+        barColor = 0xffdfe0e5,
+        keyboardColor = 0xffdfe0e5,
+        keyBackgroundColor = 0xfffcfcfc,
+        keyTextColor = 0xff191919,
+        candidateTextColor = 0xff191919,
+        candidateLabelColor = 0xff191919,
+        candidateCommentColor = 0xff888b93,
+        altKeyBackgroundColor = 0xffb7bbc4,
+        altKeyTextColor = 0xff191919,
+        accentKeyBackgroundColor = 0xff23c890,
+        accentKeyTextColor = 0xffffffff,
+        keyPressHighlightColor = 0x1f000000,
+        keyShadowColor = 0x22000000,
+        popupBackgroundColor = 0xfffcfcfc,
+        popupTextColor = 0xff191919,
+        spaceBarColor = 0xfffcfcfc,
+        dividerColor = 0x1f000000,
+        clipboardEntryColor = 0xfffcfcfc,
+        genericActiveBackgroundColor = 0xff23c890,
+        genericActiveForegroundColor = 0xffffffff
+    )
+
     val MaterialLight = Theme.Builtin(
         name = "MaterialLight",
         isDark = false,

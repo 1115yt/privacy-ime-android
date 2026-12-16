@@ -87,6 +87,9 @@ sealed class SettingsRoute : Parcelable {
     data object Advanced : SettingsRoute()
 
     @Serializable
+    data object PrivacySync : SettingsRoute()
+
+    @Serializable
     data object Developer : SettingsRoute()
 
     @Serializable
@@ -224,6 +227,9 @@ sealed class SettingsRoute : Parcelable {
             }
             fragment<AdvancedSettingsFragment, Advanced> {
                 label = ctx.getString(R.string.advanced)
+            }
+            fragment<PrivacySyncSettingsFragment, PrivacySync> {
+                label = ctx.getString(R.string.privacy_sync_settings)
             }
             fragment<DeveloperFragment, Developer> {
                 label = ctx.getString(R.string.developer)

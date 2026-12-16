@@ -9,12 +9,15 @@ import android.content.res.Configuration
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.RectShape
 import androidx.core.view.updateLayoutParams
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.flexbox.FlexboxLayoutManager
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -30,8 +33,11 @@ import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateM
 import org.fcitx.fcitx5.android.input.dependency.UniqueViewComponent
 import org.fcitx.fcitx5.android.input.dependency.context
 import org.fcitx.fcitx5.android.input.dependency.fcitx
+import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.inputView
 import org.fcitx.fcitx5.android.input.dependency.theme
+import org.fcitx.fcitx5.android.sms.OtpCandidateStore
+import org.mechdancer.dependency.DynamicScope
 import org.mechdancer.dependency.manager.must
 import splitties.dimensions.dp
 import kotlin.math.max
@@ -41,9 +47,14 @@ class HorizontalCandidateComponent :
 
     private val context by manager.context()
     private val fcitx by manager.fcitx()
+    private val service by manager.inputMethodService()
     private val theme by manager.theme()
     private val inputView by manager.inputView()
     private val bar: KawaiiBarComponent by manager.must()
+
+    private var lastFcitxCandidates: FcitxEvent.CandidateListEvent.Data =
+        FcitxEvent.CandidateListEvent.Data()
+    private var hasPinnedOtp: Boolean = false
 
     private val fillStyle by AppPrefs.getInstance().keyboard.horizontalCandidateStyle
     private val maxSpanCountPref by lazy {
@@ -77,10 +88,12 @@ class HorizontalCandidateComponent :
     val expandedCandidateOffset = _expandedCandidateOffset.asSharedFlow()
 
     private fun refreshExpanded(childCount: Int) {
-        _expandedCandidateOffset.tryEmit(childCount)
+        val fcitxDisplayed = if (hasPinnedOtp) (childCount - 1).coerceAtLeast(0) else childCount
+        _expandedCandidateOffset.tryEmit(fcitxDisplayed)
+        val fcitxTotal = lastFcitxCandidates.total
         bar.expandButtonStateMachine.push(
             ExpandedCandidatesUpdated,
-            ExpandedCandidatesEmpty to (adapter.total == childCount)
+            ExpandedCandidatesEmpty to (fcitxTotal == fcitxDisplayed || (fcitxTotal <= 0 && !hasPinnedOtp))
         )
     }
 
@@ -92,12 +105,29 @@ class HorizontalCandidateComponent :
                     minWidth = layoutMinWidth
                     flexGrow = layoutFlexGrow
                 }
-                holder.itemView.setOnClickListener {
-                    fcitx.launchOnReady { it.select(holder.idx) }
-                }
-                holder.itemView.setOnLongClickListener {
-                    inputView.showCandidateActionMenu(holder.idx, holder.candidate.text, holder.ui.root)
-                    true
+                if (hasPinnedOtp && position == 0) {
+                    holder.itemView.setOnClickListener {
+                        val consumed = OtpCandidateStore.consume()
+                        if (consumed != null) {
+                            service.postFcitxJob {
+                                reset()
+                                service.lifecycleScope.launch {
+                                    service.commitText(consumed.code)
+                                }
+                            }
+                        }
+                        renderCandidates()
+                    }
+                    holder.itemView.setOnLongClickListener { true }
+                } else {
+                    val fcitxIdx = if (hasPinnedOtp) position - 1 else position
+                    holder.itemView.setOnClickListener {
+                        fcitx.launchOnReady { it.select(fcitxIdx) }
+                    }
+                    holder.itemView.setOnLongClickListener {
+                        inputView.showCandidateActionMenu(fcitxIdx, holder.candidate.text, holder.ui.root)
+                        true
+                    }
                 }
             }
 
@@ -166,9 +196,41 @@ class HorizontalCandidateComponent :
         }
     }
 
+    override fun onScopeSetupFinished(scope: DynamicScope) {
+        service.lifecycleScope.launch {
+            OtpCandidateStore.activeOtp.collect {
+                if (lastFcitxCandidates.candidates.isNotEmpty()) {
+                    renderCandidates()
+                }
+            }
+        }
+    }
+
     override fun onCandidateUpdate(data: FcitxEvent.CandidateListEvent.Data) {
-        val candidates = data.candidates
-        val total = data.total
+        lastFcitxCandidates = data
+        renderCandidates()
+    }
+
+    private fun renderCandidates() {
+        val activeOtp = OtpCandidateStore.getActive()
+        val rawCandidates = lastFcitxCandidates.candidates
+        val candidates: Array<CandidateWord>
+        val total: Int
+        if (activeOtp != null && rawCandidates.isNotEmpty()) {
+            hasPinnedOtp = true
+            val otpWord = CandidateWord(
+                label = "",
+                text = "[验证码: ${activeOtp.code}]",
+                comment = "",
+                spaceBetweenComment = false
+            )
+            candidates = arrayOf(otpWord, *rawCandidates)
+            total = if (lastFcitxCandidates.total >= 0) lastFcitxCandidates.total + 1 else candidates.size
+        } else {
+            hasPinnedOtp = false
+            candidates = rawCandidates
+            total = lastFcitxCandidates.total
+        }
         val maxSpanCount = maxSpanCountPref.getValue()
         when (fillStyle) {
             NeverFillWidth -> {

@@ -27,9 +27,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.core.Action
 import org.fcitx.fcitx5.android.core.CapabilityFlag
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxEvent.CandidateListEvent
+import org.fcitx.fcitx5.android.core.InputMethodEntry
+import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -56,6 +59,7 @@ import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateC
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardWindow
 import org.fcitx.fcitx5.android.input.dependency.UniqueViewComponent
 import org.fcitx.fcitx5.android.input.dependency.context
+import org.fcitx.fcitx5.android.input.dependency.fcitx
 import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.theme
 import org.fcitx.fcitx5.android.input.editing.TextEditingWindow
@@ -63,9 +67,11 @@ import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
+import org.fcitx.fcitx5.android.input.quickphrase.QuickPhraseWindow
 import org.fcitx.fcitx5.android.input.status.StatusAreaWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
+import org.fcitx.fcitx5.android.sms.OtpCandidateStore
 import org.fcitx.fcitx5.android.utils.AppUtil
 import org.fcitx.fcitx5.android.utils.InputMethodUtil
 import org.mechdancer.dependency.DynamicScope
@@ -88,12 +94,17 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     InputBroadcastReceiver {
 
     private val context by manager.context()
+    private val fcitx by manager.fcitx()
     private val theme by manager.theme()
     private val service by manager.inputMethodService()
     private val windowManager: InputWindowManager by manager.must()
     private val horizontalCandidate: HorizontalCandidateComponent by manager.must()
     private val commonKeyActionListener: CommonKeyActionListener by manager.must()
     private val popup: PopupComponent by manager.must()
+
+    private val isWeChatMode = ThemeManager.isWeChatOneToOneActive(theme)
+    private var chttransAction: Action? = null
+    private var isEnglishIme: Boolean = false
 
     private val prefs = AppPrefs.getInstance()
 
@@ -107,6 +118,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private val preferredVoiceInput by prefs.keyboard.preferredVoiceInput
 
     private var clipboardTimeoutJob: Job? = null
+    private var otpTimeoutJob: Job? = null
 
     private var isClipboardFresh: Boolean = false
     private var isInlineSuggestionPresent: Boolean = false
@@ -173,23 +185,57 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         }
     }
 
+    private fun launchOtpTimeoutJob(expiresAtMs: Long) {
+        otpTimeoutJob?.cancel()
+        val remaining = (expiresAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
+        otpTimeoutJob = service.lifecycleScope.launch {
+            delay(remaining)
+            otpTimeoutJob = null
+            OtpCandidateStore.getActive()
+            evalIdleUiState()
+        }
+    }
+
+    fun refreshOtpState() {
+        val active = OtpCandidateStore.getActive()
+        if (active != null) {
+            idleUi.otpUi.setCode(active.code)
+            launchOtpTimeoutJob(active.expiresAtMs)
+        } else {
+            otpTimeoutJob?.cancel()
+            otpTimeoutJob = null
+        }
+        evalIdleUiState()
+    }
+
     private fun evalIdleUiState(fromUser: Boolean = false) {
+        val effectiveExpandToolbar = expandToolbarByDefault || isWeChatMode
+        val activeOtp = OtpCandidateStore.getActive()
+        if (activeOtp != null) {
+            idleUi.otpUi.setCode(activeOtp.code)
+        }
         val newState = when {
+            activeOtp != null -> IdleUi.State.Otp
             numberRowState == NumberRowState.ForceShow -> IdleUi.State.NumberRow
             isClipboardFresh -> IdleUi.State.Clipboard
             isInlineSuggestionPresent -> IdleUi.State.InlineSuggestion
             isCapabilityFlagsPassword && !isKeyboardLayoutNumber && numberRowState != NumberRowState.ForceHide -> IdleUi.State.NumberRow
             /**
              * state matrix:
-             *                               expandToolbarByDefault
+             *                               effectiveExpandToolbar
              *                          |   \   |    true |   false
              * isToolbarManuallyToggled |  true |   Empty | Toolbar
              *                          | false | Toolbar |   Empty
              */
-            expandToolbarByDefault == isToolbarManuallyToggled -> IdleUi.State.Empty
+            effectiveExpandToolbar == isToolbarManuallyToggled -> IdleUi.State.Empty
             else -> IdleUi.State.Toolbar
         }
-        if (newState == idleUi.currentState) return
+        if (newState == idleUi.currentState) {
+            if (newState == IdleUi.State.Otp && activeOtp != null) {
+                idleUi.otpUi.setCode(activeOtp.code)
+            }
+            return
+        }
         idleUi.updateState(newState, fromUser)
     }
 
@@ -263,24 +309,31 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     private val idleUi: IdleUi by lazy {
         IdleUi(context, theme, popup, commonKeyActionListener).apply {
+            val effectiveExpandToolbar = expandToolbarByDefault || isWeChatMode
             menuButton.setOnClickListener {
                 when (idleUi.currentState) {
                     IdleUi.State.Empty -> {
-                        isToolbarManuallyToggled = !expandToolbarByDefault
+                        isToolbarManuallyToggled = !effectiveExpandToolbar
                         evalIdleUiState(fromUser = true)
                     }
                     IdleUi.State.Toolbar -> {
-                        isToolbarManuallyToggled = expandToolbarByDefault
+                        isToolbarManuallyToggled = effectiveExpandToolbar
                         evalIdleUiState(fromUser = true)
                     }
                     else -> {
-                        isToolbarManuallyToggled = !expandToolbarByDefault
+                        isToolbarManuallyToggled = !effectiveExpandToolbar
                         idleUi.updateState(IdleUi.State.Toolbar, fromUser = true)
                     }
                 }
                 // reset timeout timer (if present) when user switch layout
                 if (clipboardTimeoutJob != null) {
                     launchClipboardTimeoutJob()
+                }
+            }
+            if (isWeChatMode) {
+                menuButton.setOnLongClickListener {
+                    windowManager.attachWindow(StatusAreaWindow())
+                    true
                 }
             }
             hideKeyboardButton.apply {
@@ -291,6 +344,23 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 onGestureListener = swipeHideKeyboardCallback
             }
             buttonsUi.apply {
+                tradButton.setOnClickListener {
+                    if (isEnglishIme) return@setOnClickListener
+                    val action = chttransAction ?: fcitx.runImmediately {
+                        statusAreaActionsCached.find {
+                            it.name == "chttrans" || it.icon.startsWith("fcitx-chttrans")
+                        }
+                    } ?: return@setOnClickListener
+                    fcitx.launchOnReady { it.activateAction(action.id) }
+                }
+                quickPhraseButton.setOnClickListener {
+                    val custom = commonKeyActionListener.onQuickPhraseRequestListener
+                    if (custom != null) {
+                        custom.invoke()
+                    } else {
+                        windowManager.attachWindow(QuickPhraseWindow())
+                    }
+                }
                 undoButton.setOnClickListener {
                     service.sendCombinationKeyEvents(KeyEvent.KEYCODE_Z, ctrl = true)
                 }
@@ -323,6 +393,14 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                     }
                     true
                 }
+            }
+            otpUi.suggestionView.setOnClickListener {
+                OtpCandidateStore.consume()?.let { otp ->
+                    service.commitText(otp.code)
+                }
+                otpTimeoutJob?.cancel()
+                otpTimeoutJob = null
+                evalIdleUiState()
             }
             numberRow.apply {
                 onCollapseListener = {
@@ -410,12 +488,21 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     override val view by lazy {
         ViewAnimator(context).apply {
             backgroundColor =
-                if (ThemeManager.prefs.keyBorder.getValue()) Color.TRANSPARENT
+                if (isWeChatMode) theme.barColor
+                else if (ThemeManager.prefs.keyBorder.getValue()) Color.TRANSPARENT
                 else theme.barColor
             add(idleUi.root, lParams(matchParent, matchParent))
             add(candidateUi.root, lParams(matchParent, matchParent))
             add(titleUi.root, lParams(matchParent, matchParent))
         }
+    }
+
+    private fun refreshWeChatTradState() {
+        if (!isWeChatMode) return
+        val tradActive = chttransAction?.let {
+            it.icon.endsWith("-active") || it.isChecked
+        } ?: false
+        idleUi.buttonsUi.updateTradButton(tradActive = tradActive, enabled = !isEnglishIme)
     }
 
     override fun onScopeSetupFinished(scope: DynamicScope) {
@@ -429,6 +516,41 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         ClipboardManager.addOnUpdateListener(onClipboardUpdateListener)
         clipboardSuggestion.registerOnChangeListener(onClipboardSuggestionUpdateListener)
         clipboardItemTimeout.registerOnChangeListener(onClipboardTimeoutUpdateListener)
+        service.lifecycleScope.launch {
+            OtpCandidateStore.activeOtp.collect { entry ->
+                if (entry != null) {
+                    idleUi.otpUi.setCode(entry.code)
+                    launchOtpTimeoutJob(entry.expiresAtMs)
+                } else {
+                    otpTimeoutJob?.cancel()
+                    otpTimeoutJob = null
+                }
+                evalIdleUiState()
+            }
+        }
+        if (isWeChatMode) {
+            val actions = fcitx.runImmediately { statusAreaActionsCached }
+            chttransAction = actions.find {
+                it.name == "chttrans" || it.icon.startsWith("fcitx-chttrans")
+            }
+            val ime = fcitx.runImmediately { inputMethodEntryCached }
+            isEnglishIme = ime.uniqueName == "keyboard-us" ||
+                (ime.languageCode.isNotEmpty() && !ime.languageCode.startsWith("zh"))
+            refreshWeChatTradState()
+        }
+    }
+
+    override fun onStatusAreaUpdate(actions: Array<Action>) {
+        chttransAction = actions.find {
+            it.name == "chttrans" || it.icon.startsWith("fcitx-chttrans")
+        }
+        refreshWeChatTradState()
+    }
+
+    override fun onImeUpdate(ime: InputMethodEntry) {
+        isEnglishIme = ime.uniqueName == "keyboard-us" ||
+            (ime.languageCode.isNotEmpty() && !ime.languageCode.startsWith("zh"))
+        refreshWeChatTradState()
     }
 
     override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags) {
@@ -443,7 +565,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         }
         voiceInputSubtype = InputMethodUtil.findVoiceSubtype(preferredVoiceInput)
         val shouldShowVoiceInput =
-            showVoiceInputButton && voiceInputSubtype != null && !capFlags.has(CapabilityFlag.Password)
+            !isWeChatMode && showVoiceInputButton && voiceInputSubtype != null && !capFlags.has(CapabilityFlag.Password)
         idleUi.setHideKeyboardIsVoiceInput(
             shouldShowVoiceInput,
             if (shouldShowVoiceInput) switchToVoiceInputCallback else hideKeyboardCallback

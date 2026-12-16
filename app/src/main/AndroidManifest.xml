@@ -13,6 +13,11 @@
 
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- remove intent queries merged from library manifest (namely Android-Image-Cropper) -->
     <queries tools:node="removeAll" />
@@ -146,6 +151,16 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".sms.SmsNotificationListenerService"
+            android:exported="true"
+            android:label="@string/sms_otp_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <provider
             android:name=".provider.FcitxDataProvider"
             android:authorities="${applicationId}.provider"
@@ -157,16 +172,56 @@
             </intent-filter>
         </provider>
 
+        <service
+            android:name=".sms.SmsNotificationListenerService"
+            android:exported="true"
+            android:label="@string/sms_otp_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- remove unneeded components from com.canhub.cropper -->
         <!--suppress DeprecatedClassUsageInspection -->
         <activity
             android:name="com.canhub.cropper.CropImageActivity"
             tools:node="remove" />
 
+        <service
+            android:name=".sms.SmsNotificationListenerService"
+            android:exported="true"
+            android:label="@string/sms_otp_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <provider
             android:name="com.canhub.cropper.CropFileProvider"
             android:authorities="${applicationId}.cropper.fileprovider"
             tools:node="remove" />
+
+        <service
+            android:name=".sms.SmsNotificationListenerService"
+            android:exported="true"
+            android:label="@string/sms_otp_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <provider
             android:name="androidx.startup.InitializationProvider"

@@ -1,0 +1,106 @@
+name: Privacy IME CI Build
+
+on:
+  push:
+    branches:
+      - master
+      - main
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      build_abi:
+        description: "Comma-separated ABIs to build (e.g. arm64-v8a or armeabi-v7a,arm64-v8a)"
+        type: string
+        required: false
+        default: "arm64-v8a"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fetch source code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y extra-cmake-modules gettext
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android environment
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android CMake
+        run: |
+          sdkmanager --install "cmake;3.31.6"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Cache Sherpa-ONNX AAR
+        id: cache-sherpa-aar
+        uses: actions/cache@v4
+        with:
+          path: app/libs/sherpa-onnx-1.12.20.aar
+          key: sherpa-onnx-1.12.20.aar
+
+      - name: Ensure Sherpa-ONNX AAR
+        run: |
+          if [ ! -s app/libs/sherpa-onnx-1.12.20.aar ]; then
+            mkdir -p app/libs
+            curl -fsSL -o app/libs/sherpa-onnx-1.12.20.aar \
+              "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.20/sherpa-onnx-1.12.20.aar"
+            test -s app/libs/sherpa-onnx-1.12.20.aar
+          fi
+
+      - name: Prepare release signing keystore
+        env:
+          SECRET_SIGN_KEY_BASE64: ${{ secrets.SIGN_KEY_BASE64 }}
+          SECRET_SIGN_KEY_PWD: ${{ secrets.SIGN_KEY_PWD }}
+          SECRET_SIGN_KEY_ALIAS: ${{ secrets.SIGN_KEY_ALIAS }}
+        run: |
+          if [ -n "$SECRET_SIGN_KEY_BASE64" ]; then
+            CLEAN_B64="$(printf '%s' "$SECRET_SIGN_KEY_BASE64" | tr -d '\r\n')"
+            echo "SIGN_KEY_BASE64=$CLEAN_B64" >> "$GITHUB_ENV"
+            echo "SIGN_KEY_PWD=$SECRET_SIGN_KEY_PWD" >> "$GITHUB_ENV"
+            echo "SIGN_KEY_ALIAS=$SECRET_SIGN_KEY_ALIAS" >> "$GITHUB_ENV"
+          else
+            KEYSTORE_PATH="$RUNNER_TEMP/ci-release.ks"
+            rm -f "$KEYSTORE_PATH"
+            keytool -genkeypair -noprompt -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias ci-release \
+              -storepass android -keypass android \
+              -dname "CN=Privacy IME CI,O=Privacy IME,C=US"
+            echo "SIGN_KEY_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "SIGN_KEY_PWD=android" >> "$GITHUB_ENV"
+            echo "SIGN_KEY_ALIAS=ci-release" >> "$GITHUB_ENV"
+          fi
+
+      - name: Test and build Debug & Release APKs
+        env:
+          BUILD_ABI: ${{ inputs.build_abi || 'arm64-v8a' }}
+        run: |
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-debug
+          path: app/build/outputs/apk/debug/*.apk
+
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-release
+          path: app/build/outputs/apk/release/*.apk

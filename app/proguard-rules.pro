@@ -30,3 +30,35 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# OkHttp & Okio (WebSocket sync & private HTTPS ASR)
+-keep class okhttp3.** { *; }
+-keep interface okhttp3.** { *; }
+-keep class okio.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
+
+# BouncyCastle (pure-JVM Argon2id KDF)
+-keep class org.bouncycastle.crypto.generators.Argon2BytesGenerator { *; }
+-keep class org.bouncycastle.crypto.params.Argon2Parameters { *; }
+-keep class org.bouncycastle.crypto.params.Argon2Parameters$Builder { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn javax.naming.**
+
+# Sherpa-ONNX offline ASR
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+
+# SMS NotificationListenerService & FileProvider
+-keep class org.fcitx.fcitx5.android.sms.SmsNotificationListenerService { *; }
+-keep class androidx.core.content.FileProvider { *; }
+
+# kotlinx.serialization sync payloads
+-keepattributes *Annotation*, InnerClasses
+-keepclassmembers class org.fcitx.fcitx5.android.sync.** {
+    *** Companion;
+}
+-keep @kotlinx.serialization.Serializable class org.fcitx.fcitx5.android.sync.** { *; }
+-keepclassmembers @kotlinx.serialization.Serializable class * {
+    static *** Companion;
+    *** serializer(...);
+}

@@ -490,8 +490,12 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     }
 
     suspend fun onRemoteDelete(contentHash: String) {
+        if (contentHash.isBlank()) return
         mutex.withLock {
+            val targets = clbDao.findAllByHash(contentHash)
+            if (targets.isEmpty()) return@withLock
             clbDao.markAsDeletedByHash(contentHash)
+            cleanupOrphanedFiles(targets)
             updateItemCount()
         }
     }

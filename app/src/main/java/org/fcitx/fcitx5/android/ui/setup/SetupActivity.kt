@@ -85,8 +85,8 @@ class SetupActivity : FragmentActivity() {
         val conn = FcitxDaemon.connect(javaClass.name).also { fcitxConnection = it }
         lifecycleScope.launch {
             runCatching {
-                conn.runOnReady { fcitx ->
-                    ensureWeChatOfflineProfileOnce(this@SetupActivity, fcitx)
+                conn.runOnReady {
+                    ensureWeChatOfflineProfileOnce(this@SetupActivity, this)
                 }
             }.onFailure {
                 Timber.w(it, "Failed to initialize offline profile during SetupActivity")

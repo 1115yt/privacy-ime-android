@@ -95,6 +95,14 @@ class LanWsServer(
         return sent
     }
 
+    fun disconnectAllClients() {
+        val snapshot = sessions.toList()
+        sessions.clear()
+        for (s in snapshot) {
+            s.close()
+        }
+    }
+
     private fun acceptLoop(srv: ServerSocket) {
         while (!srv.isClosed) {
             val socket = try {

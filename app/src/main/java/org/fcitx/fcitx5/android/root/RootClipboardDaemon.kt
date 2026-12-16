@@ -205,7 +205,7 @@ object RootClipboardHelper {
         if (args.isEmpty()) return
         val socketName = args[0]
 
-        val socket = LocalSocket(LocalSocket.SOCKET_ABSTRACT)
+        val socket = LocalSocket()
         try {
             socket.connect(LocalSocketAddress(socketName, LocalSocketAddress.Namespace.ABSTRACT))
         } catch (_: Exception) {
@@ -237,21 +237,25 @@ object RootClipboardHelper {
                 val stubClass = Class.forName("android.content.IClipboard\$Stub")
                 val asInterface = stubClass.getMethod("asInterface", android.os.IBinder::class.java)
                 val clipboardService = asInterface.invoke(null, binder)
-                val listenerInterface = Class.forName("android.content.IOnPrimaryClipChangedListener")
-                val proxy = Proxy.newProxyInstance(
-                    listenerInterface.classLoader,
-                    arrayOf(listenerInterface)
-                ) { _, method, _ ->
-                    if (method.name == "dispatchPrimaryClipChanged") {
-                        runCatching {
-                            val clip = readPrimaryClipReflection(clipboardService)
-                            val text = clip?.getItemAt(0)?.text?.toString()
-                            pushText(text)
+                if (clipboardService != null) {
+                    val listenerInterface = Class.forName("android.content.IOnPrimaryClipChangedListener")
+                    val proxy = Proxy.newProxyInstance(
+                        listenerInterface.classLoader,
+                        arrayOf(listenerInterface)
+                    ) { _, method, _ ->
+                        if (method.name == "dispatchPrimaryClipChanged") {
+                            runCatching {
+                                val clip = readPrimaryClipReflection(clipboardService)
+                                val text = clip?.getItemAt(0)?.text?.toString()
+                                pushText(text)
+                            }
                         }
+                        null
                     }
-                    null
+                    registerClipListenerReflection(clipboardService, listenerInterface, proxy)
+                } else {
+                    false
                 }
-                registerClipListenerReflection(clipboardService, listenerInterface, proxy)
             } else {
                 false
             }

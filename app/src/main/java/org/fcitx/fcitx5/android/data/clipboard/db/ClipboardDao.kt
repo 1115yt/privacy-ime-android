@@ -79,6 +79,9 @@ interface ClipboardDao {
     @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE contentHash=:contentHash AND contentHash != '' AND deleted=0 LIMIT 1")
     suspend fun findByHash(contentHash: String): ClipboardEntry?
 
+    @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE contentHash=:contentHash AND contentHash != '' AND deleted=0")
+    suspend fun findAllByHash(contentHash: String): List<ClipboardEntry>
+
     @Query("SELECT id FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=0")
     suspend fun findAllIds(): IntArray
 

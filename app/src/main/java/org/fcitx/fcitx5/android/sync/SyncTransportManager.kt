@@ -241,6 +241,8 @@ object SyncTransportManager {
                     if (lastLanActivityMs > 0L && elapsed >= HEARTBEAT_FAILOVER_MS) {
                         logDiag("LAN heartbeat timeout (${elapsed}ms), failing over to WSS_RELAY")
                         lanPeerClient?.disconnect()
+                        lanWsServer?.disconnectAllClients()
+                        lastLanActivityMs = 0L
                         evaluateLinkState()
                     } else {
                         sendHeartbeat()
@@ -270,6 +272,8 @@ object SyncTransportManager {
                     val hasWifi = hasActiveWifi(cm)
                     if (!hasWifi) {
                         lanPeerClient?.disconnect()
+                        lanWsServer?.disconnectAllClients()
+                        lastLanActivityMs = 0L
                     }
                     evaluateLinkState()
                 }

@@ -438,12 +438,18 @@ object SyncProtocol {
     }
 
     fun normalizeSpkiPinBase64(raw: String): String? {
-        val trimmed = raw.trim().removePrefix("sha256/").removePrefix("SHA256/")
+        val trimmed = raw.trim().removePrefix("sha256/").removePrefix("SHA256/").trim()
         if (trimmed.isEmpty()) return null
         if (trimmed.length == 64 && trimmed.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
             val bytes = SyncCrypto.fromHex(trimmed)
             return java.util.Base64.getEncoder().encodeToString(bytes)
         }
-        return trimmed
+        val decoded = try {
+            java.util.Base64.getDecoder().decode(trimmed)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        if (decoded.size != 32) return null
+        return java.util.Base64.getEncoder().encodeToString(decoded)
     }
 }

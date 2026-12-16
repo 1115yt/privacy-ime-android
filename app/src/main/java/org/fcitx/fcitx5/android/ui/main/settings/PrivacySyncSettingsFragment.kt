@@ -202,9 +202,15 @@ class PrivacySyncSettingsFragment : PaddingPreferenceFragment() {
                         editText.hint = "64-char hex or sha256/base64"
                     }
                     setOnPreferenceChangeListener { _, newValue ->
-                        syncPrefs.tlsPinSha256.setValue((newValue as String).trim())
-                        SyncService.evaluateState()
-                        true
+                        val rawPin = (newValue as String).trim()
+                        if (!isValidTlsPinSha256(rawPin)) {
+                            ctx.toast("TLS SPKI Pin 格式无效：请留空、输入 64 位十六进制 SHA-256，或 44 位 Base64（可选 sha256/ 前缀）")
+                            false
+                        } else {
+                            syncPrefs.tlsPinSha256.setValue(rawPin)
+                            SyncService.evaluateState()
+                            true
+                        }
                     }
                 }
                 addPreference(tlsPinPref)
@@ -246,9 +252,13 @@ class PrivacySyncSettingsFragment : PaddingPreferenceFragment() {
                     if (!syncPrefs.enableSync.getValue()) {
                         ctx.toast("请先开启「启用同步」开关")
                     } else {
-                        val fcitxApi = viewModel.fcitx.runIfReady { this }
-                        SyncService.syncNow(fcitxApi)
-                        ctx.toast("已触发同步")
+                        lifecycleScope.launch {
+                            val fcitxApi = withTimeoutOrNull(1500L) {
+                                runCatching { viewModel.fcitx.runOnReady { this } }.getOrNull()
+                            }
+                            SyncService.syncNow(fcitxApi)
+                            ctx.toast("已触发同步")
+                        }
                     }
                 }
             }
@@ -426,14 +436,10 @@ class PrivacySyncSettingsFragment : PaddingPreferenceFragment() {
     }
 
     private fun refreshDynamicSummaries() {
-        val ctx = context ?: return
         micPref?.summary = formatMicPermission()
         modelPref?.summary = formatModelStatus()
         syncStatusPref?.summary = formatSyncStatus()
         passphrasePref?.summary = formatPassphraseSummary()
-        if (ctx != null) {
-            // keep root status lightweight until clicked or optimized
-        }
     }
 
     private fun formatSyncStatus(): String {
@@ -545,6 +551,26 @@ class PrivacySyncSettingsFragment : PaddingPreferenceFragment() {
                     .setPositiveButton(android.R.string.ok, null)
                     .show()
             }
+        }
+    }
+
+    companion object {
+        internal fun isValidTlsPinSha256(raw: String): Boolean {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return true
+            val body = trimmed.removePrefix("sha256/").removePrefix("SHA256/")
+            if (body.length == 64 && body.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+                return true
+            }
+            if (body.length == 44 && body.none { it.isWhitespace() }) {
+                val decoded = try {
+                    android.util.Base64.decode(body, android.util.Base64.DEFAULT)
+                } catch (_: IllegalArgumentException) {
+                    return false
+                }
+                return decoded.size == 32
+            }
+            return false
         }
     }
 }

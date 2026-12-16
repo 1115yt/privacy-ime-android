@@ -68,7 +68,7 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme) : Ui {
         setHintTextColor(theme.altKeyTextColor)
         setPaddingDp(10, 4, 10, 4)
         background = GradientDrawable().apply {
-            cornerRadius = dp(6f)
+            cornerRadius = ctx.dp(6f)
             setColor(theme.clipboardEntryColor)
         }
         addTextChangedListener(object : TextWatcher {
@@ -125,7 +125,7 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme) : Ui {
         for ((chip, mode) in chips) {
             val selected = mode == activeFilter
             chip.background = GradientDrawable().apply {
-                cornerRadius = dp(6f)
+                cornerRadius = ctx.dp(6f)
                 setColor(if (selected) theme.genericActiveBackgroundColor else theme.clipboardEntryColor)
             }
             chip.setTextColor(if (selected) theme.genericActiveForegroundColor else theme.keyTextColor)

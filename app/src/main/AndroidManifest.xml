@@ -172,16 +172,6 @@
             </intent-filter>
         </provider>
 
-        <service
-            android:name=".sms.SmsNotificationListenerService"
-            android:exported="true"
-            android:label="@string/sms_otp_listener_label"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -198,30 +188,10 @@
             android:name="com.canhub.cropper.CropImageActivity"
             tools:node="remove" />
 
-        <service
-            android:name=".sms.SmsNotificationListenerService"
-            android:exported="true"
-            android:label="@string/sms_otp_listener_label"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-
         <provider
             android:name="com.canhub.cropper.CropFileProvider"
             android:authorities="${applicationId}.cropper.fileprovider"
             tools:node="remove" />
-
-        <service
-            android:name=".sms.SmsNotificationListenerService"
-            android:exported="true"
-            android:label="@string/sms_otp_listener_label"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
 
         <provider
             android:name="androidx.startup.InitializationProvider"

@@ -279,7 +279,7 @@ class SyncProtocolParityTest {
     }
 
     @Test
-    fun spkiPinNormalization_supportsHexAndBase64() {
+    fun spkiPinNormalization_supportsHexAndBase64AndRejectsInvalid() {
         val rawBytes = ByteArray(32) { it.toByte() }
         val hex = SyncCrypto.toHexLower(rawBytes)
         val expectedB64 = Base64.getEncoder().encodeToString(rawBytes)
@@ -287,5 +287,8 @@ class SyncProtocolParityTest {
         assertEquals(expectedB64, SyncProtocol.normalizeSpkiPinBase64("sha256/$expectedB64"))
         assertEquals(expectedB64, SyncProtocol.normalizeSpkiPinBase64(expectedB64))
         assertNull(SyncProtocol.normalizeSpkiPinBase64("   "))
+        assertNull(SyncProtocol.normalizeSpkiPinBase64("sha256/AAAA"))
+        assertNull(SyncProtocol.normalizeSpkiPinBase64("sha256/!!!invalid!!!"))
+        assertNull(SyncProtocol.normalizeSpkiPinBase64("deadbeef"))
     }
 }

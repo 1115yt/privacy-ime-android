@@ -73,7 +73,9 @@ class RelayWsClient(
             tlsPinSha256 = pinSha256.trim()
             backoffIndex = 0
             client = buildOkHttpClient(url, tlsPinSha256)
-            openSocketLocked()
+            if (client != null) {
+                openSocketLocked()
+            }
         }
     }
 
@@ -192,7 +194,7 @@ class RelayWsClient(
         }
     }
 
-    private fun buildOkHttpClient(url: String, rawPin: String): OkHttpClient {
+    private fun buildOkHttpClient(url: String, rawPin: String): OkHttpClient? {
         val builder = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -205,7 +207,11 @@ class RelayWsClient(
 
         if (isWss && rawPin.isNotBlank() && host.isNotBlank()) {
             val normalizedPinB64 = normalizeSpkiPinBase64(rawPin)
-            if (normalizedPinB64 != null) {
+            if (normalizedPinB64 == null) {
+                Timber.w("[$name] Invalid tls_pin_sha256 (must decode to 32-byte SHA-256); refusing pinned WSS connection")
+                return null
+            }
+            try {
                 val pinner = CertificatePinner.Builder()
                     .add(host, "sha256/$normalizedPinB64")
                     .build()
@@ -219,6 +225,9 @@ class RelayWsClient(
                 if (isIpAddress(host)) {
                     builder.hostnameVerifier(HostnameVerifier { _, _ -> true })
                 }
+            } catch (e: Exception) {
+                Timber.w(e, "[$name] Failed to configure TLS certificate pinning")
+                return null
             }
         }
 

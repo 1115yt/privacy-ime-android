@@ -10,6 +10,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.HorizontalScrollView
@@ -56,7 +57,7 @@ class QuickPhraseUi(override val ctx: Context, private val theme: Theme) : Ui {
         setHintTextColor(theme.altKeyTextColor)
         setPaddingDp(10, 4, 10, 4)
         background = GradientDrawable().apply {
-            cornerRadius = dp(6f)
+            cornerRadius = ctx.dp(6f)
             setColor(theme.clipboardEntryColor)
         }
         addTextChangedListener(object : TextWatcher {
@@ -151,7 +152,7 @@ class QuickPhraseUi(override val ctx: Context, private val theme: Theme) : Ui {
                 setPaddingDp(10, 4, 10, 4)
                 setTextColor(if (isSelected) theme.genericActiveForegroundColor else theme.keyTextColor)
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(6f)
+                    cornerRadius = ctx.dp(6f)
                     setColor(if (isSelected) theme.genericActiveBackgroundColor else theme.clipboardEntryColor)
                 }
                 setOnClickListener {
@@ -161,8 +162,8 @@ class QuickPhraseUi(override val ctx: Context, private val theme: Theme) : Ui {
             }
             groupTabsRow.addView(
                 tab,
-                LinearLayout.LayoutParams(wrapContent, dp(28)).apply {
-                    marginEnd = dp(4)
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ctx.dp(28)).apply {
+                    marginEnd = ctx.dp(4)
                 }
             )
         }

@@ -174,7 +174,7 @@ class SetupActivity : FragmentActivity() {
         private var shown = false
         private const val CHANNEL_ID = "setup"
         private const val NOTIFY_ID = 233
-        private const val PREF_WECHAT_PROFILE_CONFIGURED = "wechat_offline_profile_v1"
+        private const val PREF_WECHAT_PROFILE_CONFIGURED = "wechat_offline_profile_v2"
 
         fun shouldShowUp() = !shown && SetupPage.hasUndonePage()
 
@@ -190,19 +190,20 @@ class SetupActivity : FragmentActivity() {
             val enabled = fcitx.enabledIme().map { it.uniqueName }
             val needKeyboard = "keyboard-us" in available && "keyboard-us" !in enabled
             val needPinyin = "pinyin" in available && "pinyin" !in enabled
-            if (needKeyboard || needPinyin) {
+            val needReorder = enabled.firstOrNull() == "keyboard-us" && "pinyin" in enabled
+            if (needKeyboard || needPinyin || needReorder) {
                 val merged = buildList {
-                    if ("keyboard-us" in available) add("keyboard-us")
                     if ("pinyin" in available) add("pinyin")
+                    if ("keyboard-us" in available) add("keyboard-us")
                     enabled.forEach { if (it !in this) add(it) }
                 }.toTypedArray()
                 fcitx.setEnabledIme(merged)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     SubtypeManager.syncWith(fcitx.enabledIme())
                 }
-                if ("pinyin" in merged && fcitx.currentIme().uniqueName == "keyboard-us") {
-                    fcitx.activateIme("pinyin")
-                }
+            }
+            if ("pinyin" in available && fcitx.currentIme().uniqueName == "keyboard-us") {
+                fcitx.activateIme("pinyin")
             }
             val pinyinCfg = fcitx.getAddonConfig("pinyin")
             var changed = false

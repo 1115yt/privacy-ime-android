@@ -295,7 +295,7 @@ class PrivacySyncSettingsFragment : PaddingPreferenceFragment() {
                 }
                 addPreference(rootDaemonSwitch)
 
-                addPreference("打开系统「通知使用权」设置", "可手动检查或开启 Privacy IME SMS OTP Reader") {
+                addPreference("打开系统「通知使用权」设置", "可手动检查或开启「${getString(R.string.sms_otp_listener_label)}」") {
                     runCatching {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     }.onFailure {
@@ -507,7 +507,8 @@ class PrivacySyncSettingsFragment : PaddingPreferenceFragment() {
                 buildString {
                     appendLine("所有 Root 权限优化已成功应用：")
                     result.steps.forEach { step ->
-                        appendLine("• ${step.step.title}: 成功")
+                        val state = if (step.skipped) step.output.ifBlank { "已跳过" } else "成功"
+                        appendLine("• ${step.step.title}: $state")
                     }
                 }
             } else {
@@ -518,7 +519,12 @@ class PrivacySyncSettingsFragment : PaddingPreferenceFragment() {
                     if (result.steps.isNotEmpty()) {
                         appendLine()
                         result.steps.forEach { step ->
-                            appendLine("• ${step.step.title}: ${if (step.success) "成功" else "失败 (exit=${step.exitCode})"}")
+                            val state = when {
+                                step.skipped -> step.output.ifBlank { "已跳过" }
+                                step.success -> "成功"
+                                else -> "失败 (exit=${step.exitCode})"
+                            }
+                            appendLine("• ${step.step.title}: $state")
                         }
                     }
                 }
@@ -536,9 +542,14 @@ class PrivacySyncSettingsFragment : PaddingPreferenceFragment() {
         val ctx = context ?: return
         lifecycleScope.launch {
             val status = RootOptimizer.checkStatus(ctx)
+            val sensLabel = when {
+                !status.sensitiveNotificationsRequired -> "N/A"
+                status.sensitiveNotificationsAllowed -> "✓"
+                else -> "✗"
+            }
             rootStatusPref?.summary = if (status.suAvailable) {
                 "SU 已授权 | 剪贴板:${if (status.readClipboardAllowed) "✓" else "✗"} " +
-                    "敏感通知:${if (status.sensitiveNotificationsAllowed) "✓" else "✗"} " +
+                    "敏感通知:$sensLabel " +
                     "通知监听:${if (status.notificationListenerEnabled) "✓" else "✗"} " +
                     "Doze:${if (status.dozeWhitelisted) "✓" else "✗"}"
             } else {

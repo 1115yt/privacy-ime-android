@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clipboard_retention_days">剪贴板保留天数</string>
+    <string name="clipboard_search_hint">搜索剪贴板…</string>
+    <string name="clipboard_filter_all">全部</string>
+    <string name="clipboard_filter_text">文本</string>
+    <string name="clipboard_filter_image">图片</string>
+    <string name="clipboard_image_pending">图片（加载中…）</string>
+    <string name="clipboard_image_label">图片</string>
+    <string name="image_copied_to_clipboard">图片已复制到剪贴板</string>
+    <string name="sync">跨端同步</string>
+    <string name="enable_sync">启用同步</string>
+    <string name="enable_sync_summary">默认关闭（外网流量为 0 字节）。开启后支持局域网 mDNS 直连与端到端加密中继同步。</string>
+    <string name="sync_relay_url">中继 WSS 地址</string>
+    <string name="sync_tls_pin">中继 TLS SPKI SHA-256 指纹</string>
+    <string name="sync_kdf_mode">密钥派生模式</string>
+    <string name="sync_kdf_argon2id">Argon2id（推荐）</string>
+    <string name="sync_kdf_pbkdf2">PBKDF2-HMAC-SHA256</string>
+    <string name="quickphrase">常用语</string>
+    <string name="quickphrase_group">分组</string>
+    <string name="quickphrase_group_all">全部</string>
+    <string name="quickphrase_group_default">默认</string>
+    <string name="quickphrase_code_hint">触发短码（可选，例如 yx）</string>
+    <string name="quickphrase_phrase_hint">常用语内容</string>
+    <string name="quickphrase_search_hint">搜索常用语…</string>
+    <string name="quickphrase_empty">暂无常用语，点击 + 新增</string>
+    <string name="quickphrase_import_json">导入 JSON</string>
+    <string name="quickphrase_export_json">导出 JSON</string>
+    <string name="quickphrase_exported_clipboard">常用语 JSON 已复制到剪贴板</string>
+    <string name="quickphrase_imported_count">已导入 %1$d 条常用语</string>
+    <string name="quickphrase_invalid_json">常用语 JSON 格式无效</string>
+    <string name="sync_now">立即同步</string>
+</resources>

@@ -102,7 +102,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private val commonKeyActionListener: CommonKeyActionListener by manager.must()
     private val popup: PopupComponent by manager.must()
 
-    private val isWeChatMode = ThemeManager.isWeChatOneToOneActive(theme)
+    private val isWeChatMode: Boolean by lazy { ThemeManager.isWeChatOneToOneActive(theme) }
     private var chttransAction: Action? = null
     private var isEnglishIme: Boolean = false
 

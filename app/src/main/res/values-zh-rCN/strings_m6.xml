@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="privacy_sync_settings">隐私与跨端同步</string>
+    <string name="privacy_sync_settings_summary">端到端加密同步、Root 授权、短信验证码与离线语音</string>
+    <string name="sms_otp_listener_label">隐私输入法短信验证码识别</string>
+    <string name="otp_candidate_prefix">验证码: </string>
+
+    <string name="root_category">Root 权限与后台剪贴板</string>
+    <string name="root_one_click_optimize">一键 Root 权限优化</string>
+    <string name="root_one_click_optimize_summary">通过 su 一键放行 READ_CLIPBOARD、敏感通知、通知使用权与 Doze 省电白名单</string>
+    <string name="root_status_check">检查 Root 权限状态</string>
+    <string name="root_clipboard_daemon">Root 剪贴板守护进程</string>
+    <string name="root_clipboard_daemon_summary">通过轻量级 UID-0 本地套接字监听剪贴板，解决部分 ROM 后台拦截回调问题</string>
+
+    <string name="voice_category">离线语音转文字</string>
+    <string name="voice_model_status">离线语音模型（Sherpa-ONNX）</string>
+    <string name="voice_mic_permission">麦克风录音权限（RECORD_AUDIO）</string>
+    <string name="voice_use_private_asr">使用私有语音转写服务</string>
+    <string name="voice_use_private_asr_summary">默认关闭（100% 本地离线 Sherpa-ONNX 识别）。开启后仅通过 HTTPS 发送至私有地址。</string>
+    <string name="voice_private_asr_url">私有 HTTPS 语音转写地址</string>
+    <string name="voice_listening">正在聆听… 松手转写</string>
+    <string name="voice_transcribing">正在本地离线转写…</string>
+    <string name="voice_transcribing_private">正在通过私有 HTTPS 转写…</string>
+    <string name="voice_permission_required">需要麦克风录音权限，请前往设置授予 RECORD_AUDIO。</string>
+    <string name="voice_model_missing">未检测到离线语音模型，请将 model.int8.onnx 与 tokens.txt 放入：%1$s</string>
+    <string name="voice_private_url_invalid">私有语音转写地址必须以 https:// 开头</string>
+
+    <string name="sync_passphrase">同步房间口令</string>
+    <string name="sync_passphrase_set">已配置（已存入 Android Keystore）</string>
+    <string name="sync_passphrase_unset">未设置</string>
+    <string name="sync_status_title">同步链路状态</string>
+
+    <string name="tools_lexicon_quickphrase">词库、常用语与校准</string>
+    <string name="lexicon_manual_sync">立即同步个人词库</string>
+    <string name="quickphrase_backup_import">导入常用语 JSON</string>
+    <string name="quickphrase_backup_export">导出常用语 JSON</string>
+</resources>

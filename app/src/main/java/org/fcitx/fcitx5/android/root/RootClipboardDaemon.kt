@@ -144,10 +144,11 @@ object RootClipboardDaemon {
         val apkPath = ctx.applicationInfo.sourceDir
         val mainClass = RootClipboardHelper::class.java.name
         val cmd = "CLASSPATH=$apkPath /system/bin/app_process /system/bin $mainClass $socketName"
+        val suBinary = RootOptimizer.findSuBinary() ?: "su"
         try {
-            helperProcess = ProcessBuilder("su", "-c", cmd).start()
+            helperProcess = ProcessBuilder(suBinary, "-c", cmd).start()
         } catch (e: Exception) {
-            logDiag(ctx, "Failed to launch RootClipboardHelper via su: ${e.message}")
+            logDiag(ctx, "Failed to launch RootClipboardHelper via $suBinary: ${e.message}")
         }
     }
 

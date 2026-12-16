@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android
 
 import android.content.SharedPreferences
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.junit.Assert.assertEquals
@@ -73,7 +74,7 @@ class KawaiiBarInitTest {
         // Constructing KawaiiBarComponent before setupScope(), then registering Theme in DynamicScope
         val bar = KawaiiBarComponent()
         val scope = DynamicScope()
-        val theme = ThemePreset.WeChatLight
+        val theme: Theme = ThemePreset.WeChatLight
         scope += theme.wrapToUniqueComponent()
         scope += bar
 

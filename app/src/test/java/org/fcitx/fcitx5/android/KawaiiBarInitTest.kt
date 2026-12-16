@@ -17,6 +17,7 @@ import org.junit.Test
 import org.mechdancer.dependency.ComponentNotExistException
 import org.mechdancer.dependency.DynamicScope
 import org.mechdancer.dependency.manager.wrapToUniqueComponent
+import org.mechdancer.dependency.plusAssign
 import java.lang.reflect.InvocationTargetException
 
 class KawaiiBarInitTest {
